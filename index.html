@@ -94,7 +94,7 @@ label.tg input:checked{background:var(--acc)}label.tg input:checked:before{trans
 <body>
 <div id="map"></div>
 <form class="bar" id="sf"><div class="search glass"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" placeholder="Address, place, or lat, lng" autocomplete="off"><button type="submit">Go</button></div></form>
-<div class="brand"><i></i>FENCELINE · TX · CO</div>
+<div class="brand"><i></i>FENCELINE · TX · CO · OK</div>
 <div class="cross"></div>
 <div class="hud glass" id="hud"></div>
 <div class="side">
@@ -119,9 +119,18 @@ label.tg input:checked{background:var(--acc)}label.tg input:checked:before{trans
 <script>
 {
 // =================== DATA SOURCES ===================
-const TX = {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer', owner:'OWNER_NAME', box:[25.8,-106.7,36.6,-93.4]};
+const TX = {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer', owner:'OWNER_NAME', box:[25.8,-106.7,36.6,-93.4],
+  // rough Texas outline (lng,lat) so Oklahoma/Louisiana/NM taps don't hit the Texas server
+  poly:[[-106.7,31.75],[-106.5,32.05],[-103.1,32.05],[-103.07,36.55],[-100.0,36.55],[-100.0,34.6],[-99.2,34.42],[-98.1,34.15],[-97.1,33.75],[-96.3,33.82],[-95.2,33.98],[-94.45,33.66],[-94.0,33.55],[-93.95,31.9],[-93.55,30.9],[-93.7,30.05],[-93.8,29.6],[-94.8,29.2],[-97.1,26.0],[-97.4,25.8],[-99.2,26.4],[-99.6,27.6],[-100.4,28.4],[-101.4,29.75],[-102.4,29.75],[-103.2,28.95],[-104.6,29.55],[-106.7,31.75]]};
 const CO = {name:'Colorado', url:'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer', owner:'owner', box:[36.9,-109.1,41.1,-102.0]};
-const SOURCES = [TX, CO];
+const INCOG='https://map11.incog.org/arcgis11wa/rest/services/';
+const OKCO = [ // free Oklahoma county parcels (INCOG, Tulsa region)
+  {name:'Tulsa County, OK', url:INCOG+'Parcels_TulsaCo/MapServer', owner:'Owner', box:[35.83,-96.31,36.5,-95.75]},
+  {name:'Creek County, OK', url:INCOG+'Parcels_CreekCo/MapServer', owner:'Owner', box:[35.63,-96.64,36.2,-96.0]},
+  {name:'Osage County, OK', url:INCOG+'Parcels_OsageCo/MapServer', owner:'Owner', box:[36.15,-97.07,37.01,-95.92]},
+  {name:'Rogers County, OK', url:INCOG+'Parcels_RogersCo/MapServer', owner:'Owner', box:[36.12,-95.83,36.6,-95.42]},
+  {name:'Wagoner County, OK', url:INCOG+'Parcels_WagonerCo/MapServer', owner:'Owner', box:[35.76,-95.83,36.18,-95.2]}];
+const SOURCES = [TX, CO, ...OKCO];
 const OK = {name:'Oklahoma', box:[33.6,-103.1,37.1,-94.4]};
 const URL_ = {
   esriSat:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -143,7 +152,10 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const empty = v => v==null || v==='' || /^(null|<null>| )$/i.test(String(v).trim());
 const store = {get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(_){return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
-const inBox = (s,lat,lng) => lat>=s.box[0]&&lat<=s.box[2]&&lng>=s.box[1]&&lng<=s.box[3];
+const inRect = (s,lat,lng) => lat>=s.box[0]&&lat<=s.box[2]&&lng>=s.box[1]&&lng<=s.box[3];
+const inBox = (s,lat,lng) => s===OK ? inRect(OK,lat,lng)&&!inBox(TX,lat,lng)&&!(lng<-100&&lat<36.5) : inRect(s,lat,lng)&&(!s.poly||pip(lng,lat,s.poly));
+const srcInView = (s,b) => { if(b.getNorth()<s.box[0]||b.getSouth()>s.box[2]||b.getEast()<s.box[1]||b.getWest()>s.box[3]) return false;
+  const c=b.getCenter(); return [[c.lat,c.lng],[b.getNorth(),b.getWest()],[b.getNorth(),b.getEast()],[b.getSouth(),b.getWest()],[b.getSouth(),b.getEast()]].some(([y,x])=>inBox(s,y,x)) };
 const fmtDist = m => m<1609 ? Math.round(m*1.09361).toLocaleString()+' yd' : (m/1609.344).toFixed(2)+' mi';
 let n=0;
 function jsonp(url, params, ms=15000){
@@ -193,7 +205,7 @@ const OVER = {
   units: {label:'Hunt units', note:'Colorado GMUs + state wildlife areas; Texas public hunt lands', layer: L.layerGroup([new ExportTiles(URL_.coUnits,'show:34,46',{opacity:.9,minZoom:6}), new ExportTiles(URL_.txHunt,'',{opacity:.9,minZoom:6})]), ex:[[URL_.coUnits,'show:34,46',CO],[URL_.txHunt,'',TX]]},
   roads: {label:'Forest roads & trails', note:'USFS motor vehicle use map — open/seasonal', layer: new ExportTiles(URL_.mvum,'',{minZoom:9}), ex:[[URL_.mvum,'',null]]},
   contours: {label:'Contour lines', note:'USGS elevation contours', layer: new ExportTiles(URL_.contours,'',{opacity:.85,minZoom:11}), ex:[[URL_.contours,'',null]]},
-  parcels: {label:'Property lines', note:'Texas + Colorado parcels', layer: L.layerGroup(SOURCES.map(s=>new ExportTiles(s.url,'',{minZoom:PARCEL_ZOOM}))), ex:SOURCES.map(s=>[s.url,'',s]), min:PARCEL_ZOOM},
+  parcels: {label:'Property lines', note:'Texas, Colorado + Tulsa-area Oklahoma counties', layer: L.layerGroup(SOURCES.map(s=>new ExportTiles(s.url,'',{minZoom:PARCEL_ZOOM}))), ex:SOURCES.map(s=>[s.url,'',s]), min:PARCEL_ZOOM},
   okState: {label:'Oklahoma state trust land', note:'Land Office surface tracts — leaseholder, acres, lease dates', layer: new ExportTiles(URL_.okState,'show:0,5',{opacity:.85,minZoom:8}), ex:[[URL_.okState,'show:0,5',OK]]},
   names: {label:'Owner names', note:'Shown when zoomed in close', layer: L.layerGroup()}
 };
@@ -300,7 +312,7 @@ map.on('click', async e => {
   const [hit, extra] = await Promise.all([parcelAt(lat,lng), extraInfo(lat,lng)]);
   const ll=`${lat.toFixed(6)},${lng.toFixed(6)}`;
   const extraRows = extra.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('');
-  if(!hit){const okLand=extra.some(x=>x[0]==='Oklahoma state land'); open(`<h2>${serverDown?'Parcel server not responding':okLand?'Oklahoma state trust land':inBox(OK,lat,lng)?'Private land (Oklahoma)':'No parcel found'}</h2><div class="sub">${serverDown?`The ${serverDown} state parcel server isn't answering right now (their outage, not your phone). Try again in a bit. Areas saved with Offline still work.`:extra.length?'':inBox(OK,lat,lng)?'Oklahoma has no free statewide owner data. Public and state land show here when those layers are on.':'The county may not share data, or there\'s no signal and this area isn\'t saved offline.'}<span id="elev"></span></div>
+  if(!hit){const okLand=extra.some(x=>x[0]==='Oklahoma state land'); open(`<h2>${serverDown?'Parcel server not responding':okLand?'Oklahoma state trust land':inBox(OK,lat,lng)?'Private land (Oklahoma)':'No parcel found'}</h2><div class="sub">${serverDown?`The ${serverDown} state parcel server isn't answering right now (their outage, not your phone). Try again in a bit. Areas saved with Offline still work.`:extra.length?'':inBox(OK,lat,lng)?'Free owner data in Oklahoma covers Tulsa, Creek, Osage, Rogers and Wagoner counties only. Public and state land show here when those layers are on.':'The county may not share data, or there\'s no signal and this area isn\'t saved offline.'}<span id="elev"></span></div>
     <div class="acts"><button class="btn" id="wpHere">Waypoint here</button></div><table>${extraRows}</table>`);
     $('wpHere').onclick=()=>editWaypoint({lat,lng,icon:'📍',name:'',note:''},true); elev(lat,lng); return}
   const a=hit.f.attributes||{};
@@ -343,7 +355,7 @@ async function loadNames(){
   if(!isOn('names') || map.getZoom()<LABEL_ZOOM) return;
   const my=++reqId, b=map.getBounds(), deg=(b.getEast()-b.getWest())/map.getSize().x;
   const feats=[];
-  for(const s of SOURCES.filter(s=>!(b.getNorth()<s.box[0]||b.getSouth()>s.box[2]||b.getEast()<s.box[1]||b.getWest()>s.box[3]))){
+  for(const s of SOURCES.filter(s=>srcInView(s,b))){
     try{const fs=await parcelsIn(s,b.getWest(),b.getSouth(),b.getEast(),b.getNorth(),deg*2);
       fs.forEach(f=>feats.push([ownerOf(s,f.attributes),f.geometry&&f.geometry.rings&&f.geometry.rings[0]]));
     }catch(_){ // server down or no signal: use saved areas
@@ -531,7 +543,7 @@ $('tOffline').onclick=()=>{
     await Promise.all(Array.from({length:6},worker)); tick();
     ps.textContent='Saving parcel owners…';
     const feats=[];
-    for(const s of SOURCES.filter(s=>!(b.getNorth()<s.box[0]||b.getSouth()>s.box[2]||b.getEast()<s.box[1]||b.getWest()>s.box[3]))){
+    for(const s of SOURCES.filter(s=>srcInView(s,b))){
       const N=4, dx=(b.getEast()-b.getWest())/N, dy=(b.getNorth()-b.getSouth())/N, seen=new Set();
       for(let i=0;i<N;i++) for(let j=0;j<N;j++){
         try{ const fs=await parcelsIn(s,b.getWest()+i*dx,b.getSouth()+j*dy,b.getWest()+(i+1)*dx,b.getSouth()+(j+1)*dy,0.00001,60000);
