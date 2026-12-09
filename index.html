@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Land Owner Map – TX & CO</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--ink:#111;--bg:#fff;--acc:#ff6a00;--line:#ffd400}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink)}
+#map{position:absolute;inset:0}
+.bar{position:absolute;z-index:1000;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:flex;gap:8px}
+.bar input{flex:1;min-width:0;font-size:16px;padding:11px 12px;border:0;border-radius:10px;box-shadow:0 2px 10px #0005}
+.btn{border:0;border-radius:10px;background:#fff;padding:0 12px;min-width:44px;height:44px;font-size:15px;font-weight:600;box-shadow:0 2px 10px #0005;cursor:pointer}
+.btn.on{background:var(--acc);color:#fff}
+.side{position:absolute;z-index:1000;right:10px;top:calc(env(safe-area-inset-top) + 64px);display:flex;flex-direction:column;gap:8px}
+.hint{position:absolute;z-index:999;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);background:#000c;color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;white-space:nowrap}
+.sheet{position:absolute;z-index:1001;left:0;right:0;bottom:0;max-height:55%;overflow:auto;background:#fff;border-radius:16px 16px 0 0;box-shadow:0 -4px 20px #0006;padding:14px 16px calc(env(safe-area-inset-bottom) + 16px);transform:translateY(110%);transition:transform .2s}
+.sheet.open{transform:none}
+.sheet h2{margin:0 30px 4px 0;font-size:20px;line-height:1.2}
+.sheet .sub{color:#555;margin-bottom:10px}
+.sheet table{width:100%;border-collapse:collapse;font-size:14px}
+.sheet td{padding:5px 0;border-top:1px solid #eee;vertical-align:top}
+.sheet td:first-child{color:#666;width:40%;padding-right:8px}
+.x{position:absolute;right:10px;top:8px;border:0;background:none;font-size:26px;cursor:pointer}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.acts .btn{box-shadow:none;background:#eee;height:40px}
+.acts a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+.pins li{padding:6px 0;border-top:1px solid #eee;display:flex;justify-content:space-between;gap:8px}
+.pins{list-style:none;padding:0;margin:0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<form class="bar" id="sf"><input id="q" placeholder="Search address or place" autocomplete="off"><button class="btn" type="submit">Go</button></form>
+<div class="side">
+  <button class="btn" id="loc" title="My location">◎</button>
+  <button class="btn" id="base" title="Switch basemap">Topo</button>
+  <button class="btn" id="pinsBtn" title="Saved pins">Pins</button>
+</div>
+<div class="hint" id="hint">Zoom in to see property lines</div>
+<div class="sheet" id="sheet"><button class="x" id="close" aria-label="Close">×</button><div id="content"></div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
+<script>
+{
+// ---- Data sources (free, public state GIS services) ----
+const SOURCES = [
+  {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer'},
+  {name:'Colorado', url:'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer'}
+];
+const PARCEL_ZOOM = 14;
+
+const map = L.map('map',{zoomControl:false}).setView([32.13,-95.32],14); // Bullard, TX area
+L.control.zoom({position:'bottomright'}).addTo(map);
+L.control.scale({imperial:true,metric:false,position:'bottomleft'}).addTo(map);
+
+const sat = L.layerGroup([
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Imagery © Esri'}),
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19}),
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,opacity:.7})
+]);
+const topo = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:16,attribution:'USGS'});
+let onSat = true; sat.addTo(map);
+document.getElementById('base').onclick = e => {
+  if(onSat){map.removeLayer(sat);topo.addTo(map);e.target.textContent='Sat'}
+  else{map.removeLayer(topo);sat.addTo(map);e.target.textContent='Topo'}
+  onSat=!onSat; topo.bringToBack(); sat.eachLayer(l=>l.bringToBack());
+};
+
+// Parcel lines drawn by the state servers as images
+SOURCES.forEach(s => L.esri.dynamicMapLayer({url:s.url,f:'image',opacity:.9,minZoom:PARCEL_ZOOM,useCors:false}).addTo(map));
+const hint = document.getElementById('hint');
+const upd = () => hint.style.display = map.getZoom() < PARCEL_ZOOM ? '' : 'none';
+map.on('zoomend',upd); upd();
+
+// ---- JSONP helper (works without CORS) ----
+let n=0;
+function jsonp(url, params, ms=15000){
+  return new Promise((res,rej)=>{
+    const cb='__cb'+(++n), s=document.createElement('script');
+    const t=setTimeout(()=>{done();rej(new Error('timeout'))},ms);
+    function done(){clearTimeout(t);delete window[cb];s.remove()}
+    window[cb]=d=>{done();res(d)};
+    s.onerror=()=>{done();rej(new Error('network'))};
+    s.src=url+'?'+new URLSearchParams({...params,f:'json',callback:cb});
+    document.body.appendChild(s);
+  });
+}
+
+// ---- Tap a parcel ----
+const esc = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let hl = null, last = null;
+const sheet = document.getElementById('sheet'), content = document.getElementById('content');
+const open = html => {content.innerHTML = html; sheet.classList.add('open')};
+document.getElementById('close').onclick = () => {sheet.classList.remove('open'); if(hl){map.removeLayer(hl);hl=null}};
+
+const SKIP = /^(shape|objectid|fid|globalid|shape_length|shape_area|shape\.|st_area|st_length)/i;
+const PRI = [/owner/i,/acre|area/i,/situs|site|address/i,/legal/i,/value|mkt|apprais/i,/county/i,/prop|parcel|account|geo_?id/i];
+const rank = k => {const i=PRI.findIndex(r=>r.test(k)); return i<0?99:i};
+const empty = v => v==null || v==='' || /^(null|<null>| )$/i.test(String(v).trim());
+
+map.on('click', async e => {
+  if(map.getZoom() < PARCEL_ZOOM){open('<h2>Zoom in closer</h2><div class="sub">Property lines and owners show at closer zoom.</div>');return}
+  open('<h2>Looking up owner…</h2>');
+  const b = map.getBounds(), sz = map.getSize();
+  const p = {geometry:`${e.latlng.lng},${e.latlng.lat}`,geometryType:'esriGeometryPoint',sr:4326,layers:'all',tolerance:1,
+    mapExtent:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(','),imageDisplay:`${sz.x},${sz.y},96`,returnGeometry:true};
+  const results = await Promise.all(SOURCES.map(s=>jsonp(s.url+'/identify',p).then(d=>({s,d})).catch(()=>({s,d:null}))));
+  const hit = results.find(r=>r.d && r.d.results && r.d.results.length);
+  if(!hit){open('<h2>No parcel found</h2><div class="sub">Nothing came back here. The county may not share data, or the state server didn\'t respond. Try again.</div>');return}
+  const f = hit.d.results[0], a = f.attributes||{};
+  const keys = Object.keys(a).filter(k=>!SKIP.test(k)&&!empty(a[k])).sort((x,y)=>rank(x)-rank(y));
+  const ownerKey = keys.find(k=>/owner/i.test(k)&&!/addr|city|st|zip|care/i.test(k));
+  const acreKey = keys.find(k=>/acre/i.test(k));
+  const owner = ownerKey ? a[ownerKey] : 'Owner not listed';
+  if(hl) map.removeLayer(hl);
+  if(f.geometry && f.geometry.rings){
+    hl = L.polygon(f.geometry.rings.map(r=>r.map(([x,y])=>[y,x])),{color:'#ff6a00',weight:3,fillOpacity:.15}).addTo(map);
+  }
+  last = {owner:String(owner),lat:e.latlng.lat,lng:e.latlng.lng,state:hit.s.name};
+  const ll = `${e.latlng.lat.toFixed(6)},${e.latlng.lng.toFixed(6)}`;
+  open(`<h2>${esc(owner)}</h2>
+    <div class="sub">${esc(hit.s.name)}${acreKey?' · '+esc(Number(a[acreKey]).toFixed(2))+' acres':''}</div>
+    <div class="acts">
+      <button class="btn" id="pinIt">Save pin</button>
+      <button class="btn" id="cp">Copy</button>
+      <a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${ll}" target="_blank" rel="noopener">Directions</a>
+    </div>
+    <table>${keys.map(k=>`<tr><td>${esc(k)}</td><td>${esc(a[k])}</td></tr>`).join('')}</table>`);
+  document.getElementById('pinIt').onclick = () => {savePin(last); document.getElementById('pinIt').textContent='Saved'};
+  document.getElementById('cp').onclick = () => {
+    const txt = owner+'\n'+keys.map(k=>k+': '+a[k]).join('\n')+'\n'+ll;
+    navigator.clipboard?.writeText(txt).then(()=>document.getElementById('cp').textContent='Copied').catch(()=>{});
+  };
+});
+
+// ---- My location ----
+let me = null;
+document.getElementById('loc').onclick = e => {
+  if(!navigator.geolocation){alert('Location not available in this browser');return}
+  e.target.classList.add('on');
+  navigator.geolocation.watchPosition(p=>{
+    const ll=[p.coords.latitude,p.coords.longitude];
+    if(!me){me=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1e90ff',fillOpacity:1}).addTo(map);map.setView(ll,16)}
+    else me.setLatLng(ll);
+  },()=>{e.target.classList.remove('on');alert('Could not get your location. Allow location access for this page.')},{enableHighAccuracy:true});
+};
+
+// ---- Address search (Esri World Geocoder) ----
+document.getElementById('sf').onsubmit = async ev => {
+  ev.preventDefault();
+  const q = document.getElementById('q').value.trim(); if(!q) return;
+  try{
+    const d = await jsonp('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates',{SingleLine:q,maxLocations:1,countryCode:'USA'});
+    const c = d.candidates && d.candidates[0];
+    if(!c){open('<h2>Not found</h2>');return}
+    map.setView([c.location.y,c.location.x],17);
+    document.getElementById('q').blur();
+  }catch(_){open('<h2>Search failed</h2><div class="sub">Check your connection.</div>')}
+};
+
+// ---- Saved pins (stored on this device) ----
+const pinLayer = L.layerGroup().addTo(map);
+const loadPins = () => {try{return JSON.parse(localStorage.getItem('lomPins')||'[]')}catch(_){return[]}};
+const storePins = a => {try{localStorage.setItem('lomPins',JSON.stringify(a))}catch(_){}};
+function drawPins(){
+  pinLayer.clearLayers();
+  loadPins().forEach(p=>L.circleMarker([p.lat,p.lng],{radius:7,color:'#000',weight:2,fillColor:'#ffd400',fillOpacity:1}).bindTooltip(esc(p.owner)).addTo(pinLayer));
+}
+function savePin(p){const a=loadPins();a.push({...p,t:Date.now()});storePins(a);drawPins()}
+document.getElementById('pinsBtn').onclick = () => {
+  const a = loadPins();
+  open(`<h2>Saved pins</h2><div class="sub">${a.length?'Tap a name to go there.':'Tap a parcel, then "Save pin".'}</div>
+    <ul class="pins">${a.map((p,i)=>`<li><a href="#" data-i="${i}">${esc(p.owner)}</a><button class="btn" style="height:32px;box-shadow:none" data-d="${i}">✕</button></li>`).join('')}</ul>`);
+  content.querySelectorAll('[data-i]').forEach(el=>el.onclick=ev=>{ev.preventDefault();const p=a[el.dataset.i];map.setView([p.lat,p.lng],17)});
+  content.querySelectorAll('[data-d]').forEach(el=>el.onclick=()=>{a.splice(el.dataset.d,1);storePins(a);drawPins();document.getElementById('pinsBtn').click()});
+};
+drawPins();
+}
+</script>
+</body>
+</html>
