@@ -39,6 +39,9 @@ html,body{margin:0;height:100%;font:15px/1.4 -apple-system,system-ui,Segoe UI,Ro
   <button class="btn on" id="namesBtn">Names</button>
   <button class="btn" id="contBtn">Contours</button>
   <button class="btn" id="flat">Flat</button>
+  <button class="btn" data-ly="pub">Public</button>
+  <button class="btn" data-ly="cou,txh">Units</button>
+  <button class="btn" data-ly="mvum">Roads</button>
 </div>
 <div class="hint" id="hint">Two fingers: drag up/down to tilt, twist to rotate</div>
 <div class="sheet" id="sheet"><button class="x" id="close" aria-label="Close">×</button><div id="content"></div></div>
@@ -69,11 +72,19 @@ const map = new maplibregl.Map({
       tx:{type:'raster',tiles:exportTiles(SOURCES[0].url),tileSize:512,minzoom:13},
       co:{type:'raster',tiles:exportTiles(SOURCES[1].url),tileSize:512,minzoom:13},
       cont:{type:'raster',tiles:exportTiles(CONTOURS),tileSize:512,minzoom:11},
+      pub:{type:'raster',tiles:['https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:14},
+      cou:{type:'raster',tiles:[exportTiles('https://ndismaps.nrel.colostate.edu/arcgis/rest/services/CPW/PropertyFinder_Map/MapServer')[0]+'&layers=show%3A34%2C46'],tileSize:512,minzoom:6},
+      txh:{type:'raster',tiles:exportTiles('https://tpwd.texas.gov/server/rest/services/Wildlife/TPWD_PublicHuntLocatorMap/MapServer'),tileSize:512,minzoom:6},
+      mvum:{type:'raster',tiles:exportTiles('https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_02/MapServer'),tileSize:512,minzoom:9},
       hl:{type:'geojson',data:{type:'FeatureCollection',features:[]}}
     },
     layers:[
       {id:'sat',type:'raster',source:'sat'},
       {id:'ref',type:'raster',source:'ref',paint:{'raster-opacity':.6}},
+      {id:'pub',type:'raster',source:'pub',layout:{visibility:'none'},paint:{'raster-opacity':.45}},
+      {id:'cou',type:'raster',source:'cou',layout:{visibility:'none'}},
+      {id:'txh',type:'raster',source:'txh',layout:{visibility:'none'}},
+      {id:'mvum',type:'raster',source:'mvum',layout:{visibility:'none'}},
       {id:'cont',type:'raster',source:'cont',layout:{visibility:'none'},paint:{'raster-opacity':.85}},
       {id:'tx',type:'raster',source:'tx',minzoom:13},
       {id:'co',type:'raster',source:'co',minzoom:13},
@@ -100,6 +111,10 @@ document.getElementById('contBtn').onclick = e => {
   map.setLayoutProperty('cont','visibility',on?'visible':'none'); e.target.classList.toggle('on',on);
 };
 
+document.querySelectorAll('[data-ly]').forEach(b=>b.onclick=()=>{
+  const ids=b.dataset.ly.split(','), on=map.getLayoutProperty(ids[0],'visibility')!=='visible';
+  ids.forEach(i=>map.setLayoutProperty(i,'visibility',on?'visible':'none')); b.classList.toggle('on',on);
+});
 // ---- helpers ----
 let n=0;
 function jsonp(url, params, ms=15000){
