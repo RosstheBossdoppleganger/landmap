@@ -62,7 +62,8 @@ const h = location.hash.slice(1).split('/').map(Number);
 if(h.length>=3 && h.every(isFinite)) start = {z:h[0],lat:h[1],lng:h[2]};
 
 const map = new maplibregl.Map({
-  container:'map', center:[start.lng,start.lat], zoom:start.z, pitch:60, bearing:0, maxPitch:80,
+  container:'map', center:[start.lng,start.lat], zoom:Math.max(start.z,11), pitch:55, bearing:0, maxPitch:70,
+  pixelRatio:Math.min(window.devicePixelRatio||1,2), maxTileCacheSize:60, fadeDuration:0,
   attributionControl:{compact:true},
   style:{version:8,
     sources:{
@@ -90,7 +91,7 @@ const map = new maplibregl.Map({
       {id:'co',type:'raster',source:'co',minzoom:13},
       {id:'hl',type:'line',source:'hl',paint:{'line-color':'#ff6a00','line-width':4}}
     ],
-    terrain:{source:'dem',exaggeration:1.5}
+    terrain:{source:'dem',exaggeration:1.4}
   }
 });
 map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-right');
@@ -197,7 +198,7 @@ async function loadNames(){
   }
   if(my!==reqId) return;
   clear();
-  feats.slice(0,250).forEach(({s,f})=>{
+  feats.slice(0,80).forEach(({s,f})=>{
     const at=f.attributes||{}, k=s.owner in at?s.owner:Object.keys(at).find(x=>/owner/i.test(x)&&!/addr|city|st|zip|2/i.test(x));
     const r=f.geometry&&f.geometry.rings&&f.geometry.rings[0];
     if(!k||empty(at[k])||!r) return;

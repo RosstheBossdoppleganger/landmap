@@ -15,13 +15,13 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 /* Dark field-gear look: blaze orange on charcoal glass */
-:root{--glass:rgba(17,20,18,.84);--line:rgba(255,255,255,.09);--ink:#f2f2ee;--dim:#9aa39c;--acc:#ff6a00;--acc2:#ffb27a}
+:root{--glass:rgba(17,20,18,.94);--line:rgba(255,255,255,.09);--ink:#f2f2ee;--dim:#9aa39c;--acc:#ff6a00;--acc2:#ffb27a}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;font:15px/1.4 Inter,-apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#101311;overflow:hidden}
 #map{position:absolute;inset:0;background:#101311}
 svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.glass{background:var(--glass);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);border:1px solid var(--line);box-shadow:0 6px 24px #0007}
-.btn{border:1px solid var(--line);border-radius:14px;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:var(--ink);padding:0 12px;min-width:46px;height:46px;font:700 14px Inter,-apple-system,system-ui,sans-serif;box-shadow:0 6px 24px #0007;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.glass{background:var(--glass);border:1px solid var(--line);box-shadow:0 6px 24px #0007}
+.btn{border:1px solid var(--line);border-radius:14px;background:var(--glass);color:var(--ink);padding:0 12px;min-width:46px;height:46px;font:700 14px Inter,-apple-system,system-ui,sans-serif;box-shadow:0 6px 24px #0007;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .bar{position:absolute;z-index:1000;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:flex;gap:8px}
 .search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border-radius:14px;padding:0 6px 0 12px;height:46px}
@@ -34,7 +34,7 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .side{position:absolute;z-index:1000;right:10px;top:calc(env(safe-area-inset-top) + 66px);display:flex;flex-direction:column;gap:8px}
 .side .btn{border-radius:50%;width:48px;height:48px;padding:0}
 .tools{position:absolute;z-index:1000;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);display:flex;justify-content:space-around;gap:2px;padding:6px;border-radius:20px}
-.tools .btn{flex:1;min-width:0;height:54px;flex-direction:column;gap:3px;font-size:10.5px;font-weight:700;background:transparent;border:0;box-shadow:none;padding:0;color:var(--dim);border-radius:14px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.tools .btn{flex:1;min-width:0;height:54px;flex-direction:column;gap:3px;font-size:10.5px;font-weight:700;background:transparent;border:0;box-shadow:none;padding:0;color:var(--dim);border-radius:14px;}
 .tools .btn svg{color:var(--ink)}
 .tools .btn.on{background:var(--acc);color:#fff}.tools .btn.on svg{color:#fff}
 .leaflet-bottom{bottom:calc(env(safe-area-inset-bottom) + 76px)}
@@ -45,7 +45,7 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .cross{position:absolute;z-index:998;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none;opacity:.9}
 .cross:before,.cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 3px #000}
 .cross:before{left:12px;top:0;width:2px;height:26px}.cross:after{top:12px;left:0;height:2px;width:26px}
-.hint{position:absolute;z-index:999;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 66px);background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);color:#fff;padding:7px 14px;border-radius:20px;font-size:13px;font-weight:600;white-space:nowrap;display:flex;gap:10px;align-items:center}
+.hint{position:absolute;z-index:999;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 66px);background:var(--glass);border:1px solid var(--line);color:#fff;padding:7px 14px;border-radius:20px;font-size:13px;font-weight:600;white-space:nowrap;display:flex;gap:10px;align-items:center}
 .hint button{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:4px 10px;font-weight:800;font-size:13px}
 .mbar{position:absolute;z-index:1001;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 84px);border-radius:16px;padding:10px 12px;display:none;align-items:center;gap:8px;flex-wrap:wrap}
 .mbar .v{flex:1;font-weight:800;font-size:17px;min-width:150px}
@@ -64,7 +64,7 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .sheet td:first-child{color:var(--dim);width:40%;padding-right:8px}
 .x{position:absolute;right:12px;top:14px;border:0;background:#ffffff14;color:var(--ink);width:34px;height:34px;border-radius:50%;font-size:20px;line-height:1;cursor:pointer}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-.acts .btn{box-shadow:none;background:#ffffff14;height:42px;backdrop-filter:none}
+.acts .btn{box-shadow:none;background:#ffffff14;height:42px;}
 .acts .btn.pri,.acts .btn:first-child{background:var(--acc);border-color:var(--acc);color:#fff}
 .acts .btn[disabled]{opacity:.4}
 .row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
@@ -365,9 +365,10 @@ async function loadNames(){
   }
   if(my!==reqId) return;
   nameLayer.clearLayers();
-  feats.forEach(([name,r])=>{ if(empty(name)||!r) return;
+  let shown=0;
+  feats.forEach(([name,r])=>{ if(shown>=120) return; if(empty(name)||!r) return;
     let mn=1e9,mx=-1e9; r.forEach(p=>{mn=Math.min(mn,p[0]);mx=Math.max(mx,p[0])}); if((mx-mn)/deg<45) return;
-    L.marker(centroid(r),{interactive:false,keyboard:false,icon:L.divIcon({className:'own',iconSize:[0,0],html:`<span>${esc(name)}</span>`})}).addTo(nameLayer);
+    L.marker(centroid(r),{interactive:false,keyboard:false,icon:L.divIcon({className:'own',iconSize:[0,0],html:`<span>${esc(name)}</span>`})}).addTo(nameLayer); shown++;
   });
 }
 map.on('moveend',()=>{clearTimeout(tmr);tmr=setTimeout(loadNames,350)});
@@ -498,7 +499,7 @@ $('tSaved').onclick = async () => {
   content.querySelectorAll('[data-t]').forEach(a=>a.onclick=ev=>{ev.preventDefault();map.fitBounds(L.latLngBounds(tracks[a.dataset.t].pts),{padding:[40,40]});closeSheet()});
   content.querySelectorAll('[data-td]').forEach(b=>b.onclick=()=>{tracks.splice(+b.dataset.td,1);store.set('lomTracks',tracks);drawTracks();$('tSaved').click()});
   content.querySelectorAll('[data-a]').forEach(a=>a.onclick=ev=>{ev.preventDefault();const x=areas[a.dataset.a].bbox;map.fitBounds([[x[1],x[0]],[x[3],x[2]]]);closeSheet()});
-  if($('clrOff')) $('clrOff').onclick=async()=>{try{await idb.clear();await caches.delete('landmap-tiles')}catch(_){} offAreas=[]; $('tSaved').click()};
+  if($('clrOff')) $('clrOff').onclick=async()=>{try{await idb.clear();await caches.delete('landmap-tiles');await caches.delete('landmap-offline')}catch(_){} offAreas=[]; $('tSaved').click()};
   $('exp').onclick=()=>{navigator.clipboard?.writeText(JSON.stringify({wps,tracks})).then(()=>$('exp').textContent='Copied — paste it in Notes').catch(()=>{})};
   $('imp').onclick=()=>{open(`<h2>Restore backup</h2><form class="f" id="rf"><textarea id="rt" rows="6" placeholder="Paste backup text here"></textarea><div class="acts"><button class="btn pri" type="submit">Restore</button></div></form>`);
     $('rf').onsubmit=ev=>{ev.preventDefault();try{const d=JSON.parse($('rt').value);if(Array.isArray(d.wps)){wps=wps.concat(d.wps);store.set('lomWps',wps);drawWps()}if(Array.isArray(d.tracks)){tracks=tracks.concat(d.tracks);store.set('lomTracks',tracks);drawTracks()}closeSheet()}catch(_){$('rt').value='That text is not a backup.'}}};
@@ -530,16 +531,16 @@ $('tOffline').onclick=()=>{
   open(`<h2>Save this area for offline</h2>
     <div class="sub">Saves what's on screen now: the map${base==='sat'?' (switch base map to USGS photo or Topo first — Esri satellite can\'t be saved)':''}, the layers you have on, and every parcel's owner info. Zoom levels ${Math.max(Math.floor(map.getZoom())-1,10)}–16.</div>
     <table><tr><td>Map tiles</td><td>${urls.length.toLocaleString()}</td></tr><tr><td>About</td><td>${Math.round(urls.length*0.03)} MB</td></tr></table>
-    ${!sw?'<p><b>Reload the page once</b> to turn on offline saving, then come back here.</p>':''}
+    
     ${tooBig?'<p><b>Too big.</b> Zoom in to a smaller area (under 3,000 tiles).</p>':''}
     <form class="f" id="of"><input id="on" placeholder="Name this area" value="Area ${new Date().toLocaleDateString()}">
     <div class="prog"><i id="pb"></i></div><div class="sub" id="ps"></div>
-    <div class="acts"><button class="btn pri" type="submit" ${tooBig||!sw?'disabled':''}>Download</button></div></form>`);
+    <div class="acts"><button class="btn pri" type="submit" ${tooBig?'disabled':''}>Download</button></div></form>`);
   $('of').onsubmit=async ev=>{ev.preventDefault(); ev.submitter&&(ev.submitter.disabled=true);
     const name=$('on').value.trim()||'Offline area', b=map.getBounds();
     let done=0; const total=urls.length, pb=$('pb'), ps=$('ps');
     const tick=()=>{pb.style.width=(100*done/total)+'%'; ps.textContent=`Map tiles ${done.toLocaleString()} / ${total.toLocaleString()}`};
-    const q=urls.slice(); const worker=async()=>{while(q.length){const u=q.shift(); try{await fetch(u,{mode:'no-cors'})}catch(_){} done++; if(done%10===0) tick()}};
+    const tc=await caches.open('landmap-offline'); const q=urls.slice(); const worker=async()=>{while(q.length){const u=q.shift(); try{if(!(await tc.match(u))){const r=await fetch(u,{mode:'no-cors'}); await tc.put(u,r)}}catch(_){} done++; if(done%10===0) tick()}};
     await Promise.all(Array.from({length:6},worker)); tick();
     ps.textContent='Saving parcel owners…';
     const feats=[];
