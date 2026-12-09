@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#111">
-<title>Land Owner Map – TX & CO</title>
+<title>Fenceline – TX & CO</title>
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./icon-192.png">
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="LandMap">
+<meta name="apple-mobile-web-app-title" content="Fenceline">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -94,7 +94,7 @@ label.tg input:checked{background:var(--acc)}label.tg input:checked:before{trans
 <body>
 <div id="map"></div>
 <form class="bar" id="sf"><div class="search glass"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" placeholder="Address, place, or lat, lng" autocomplete="off"><button type="submit">Go</button></div></form>
-<div class="brand"><i></i>LANDMAP · TX · CO</div>
+<div class="brand"><i></i>FENCELINE · TX · CO</div>
 <div class="cross"></div>
 <div class="hud glass" id="hud"></div>
 <div class="side">
@@ -699,13 +699,13 @@ $('tLog').onclick=()=>{
 // =================== GPX / KML EXPORT & IMPORT ===================
 const x = v => String(v==null?'':v).replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c]));
 function toGPX(){
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="LandMap" xmlns="http://www.topografix.com/GPX/1/1">\n`+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Fenceline" xmlns="http://www.topografix.com/GPX/1/1">\n`+
     wps.map(w=>`<wpt lat="${w.lat}" lon="${w.lng}"><time>${new Date(w.t).toISOString()}</time><name>${x(w.name||'Waypoint')}</name><desc>${x(w.note)}</desc><sym>${x(w.icon)}</sym></wpt>`).join('\n')+'\n'+
     hlog.map(e=>`<wpt lat="${e.lat}" lon="${e.lng}"><time>${new Date(e.t).toISOString()}</time><name>${x(e.type)}</name><desc>${x([e.note,e.wind&&('Wind '+e.wind.dir+' '+e.wind.mph+' mph'),e.light].filter(Boolean).join(' · '))}</desc><sym>${x(e.icon)}</sym><type>log</type></wpt>`).join('\n')+'\n'+
     tracks.map(t=>`<trk><name>${x(t.name)}</name><trkseg>${t.pts.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join('')}</trkseg></trk>`).join('\n')+'\n</gpx>';
 }
 function toKML(){
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>LandMap</name>\n`+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Fenceline</name>\n`+
     wps.concat(hlog.map(e=>({lat:e.lat,lng:e.lng,name:e.type,note:e.note,icon:e.icon}))).map(w=>`<Placemark><name>${x((w.icon||'')+' '+(w.name||'Waypoint'))}</name><description>${x(w.note)}</description><Point><coordinates>${w.lng},${w.lat},0</coordinates></Point></Placemark>`).join('\n')+'\n'+
     tracks.map(t=>`<Placemark><name>${x(t.name)}</name><LineString><coordinates>${t.pts.map(p=>p[1]+','+p[0]+',0').join(' ')}</coordinates></LineString></Placemark>`).join('\n')+'\n</Document></kml>';
 }
@@ -740,8 +740,8 @@ function showIO(){
     <h3>Import</h3><div class="sub">GPX, KML or KMZ (onX exports these from its web map).</div>
     <input type="file" id="imf" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" style="color:var(--ink)">
     <div class="sub" id="ims"></div>`);
-  $('eg').onclick=()=>shareFile(`landmap-${new Date().toLocaleDateString().replace(/\//g,'-')}.gpx`,toGPX(),'application/gpx+xml');
-  $('ek').onclick=()=>shareFile(`landmap-${new Date().toLocaleDateString().replace(/\//g,'-')}.kml`,toKML(),'application/vnd.google-earth.kml+xml');
+  $('eg').onclick=()=>shareFile(`fenceline-${new Date().toLocaleDateString().replace(/\//g,'-')}.gpx`,toGPX(),'application/gpx+xml');
+  $('ek').onclick=()=>shareFile(`fenceline-${new Date().toLocaleDateString().replace(/\//g,'-')}.kml`,toKML(),'application/vnd.google-earth.kml+xml');
   $('imf').onchange=async ev=>{const f=ev.target.files[0]; if(!f) return; $('ims').textContent='Importing…';
     try{const [a,b]=await importFile(f); $('ims').textContent=`Added ${a} waypoints and ${b} tracks.`}catch(_){ $('ims').textContent='Could not read that file.'}};
 }
