@@ -106,14 +106,16 @@ label.tg input:checked{background:var(--acc)}label.tg input:checked:before{trans
 <nav class="tools glass">
   <button class="btn" id="tLayers"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>Layers</button>
   <button class="btn" id="tPin"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 1112 0c0 5.5-6 11-6 11z"/><path d="M12 7v6M9 10h6"/></svg>Waypoint</button>
-  <button class="btn" id="tMeasure"><svg class="i" viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg>Measure</button>
+  <button class="btn" id="tLog"><svg class="i" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/></svg>Log</button>
+  <button class="btn" id="tHunt"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Hunt</button>
   <button class="btn" id="tTrack"><svg class="i" viewBox="0 0 24 24"><path d="M4 19c3 0 3-6 7-6s4 4 9-8"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg>Track</button>
-  <button class="btn" id="tSaved"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Saved</button>
-  <button class="btn" id="tOffline"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>Offline</button>
+  <button class="btn" id="tMore"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</button>
+  <button class="btn" style="display:none" id="tMeasure"><svg class="i" viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg>Measure</button><button class="btn" style="display:none" id="tSaved"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Saved</button><button class="btn" style="display:none" id="tOffline"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>Offline</button>
 </nav>
 <div class="sheet" id="sheet"><button class="x" id="close" aria-label="Close">×</button><div id="content"></div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/suncalc@1.9.0/suncalc.js"></script>
 <script>
 {
 // =================== DATA SOURCES ===================
@@ -204,7 +206,10 @@ $('tLayers').onclick = () => {
    <div class="seg">${[['sat','Satellite'],['usgs','USGS photo'],['topo','Topo']].map(([k,t])=>`<button data-b="${k}" class="${k===base?'on':''}">${t}</button>`).join('')}</div>
    <div class="sub" style="margin-top:6px;font-size:13px">USGS photo and Topo can be saved for offline. Esri satellite can't.</div>
    <h3>Overlays</h3>
-   ${Object.entries(OVER).map(([k,o])=>`<label class="tg"><span>${o.label}<small>${o.note}</small></span><input type="checkbox" data-k="${k}" ${isOn(k)?'checked':''}></label>`).join('')}`);
+   ${Object.entries(OVER).map(([k,o])=>`<label class="tg"><span>${o.label}<small>${o.note}</small></span><input type="checkbox" data-k="${k}" ${isOn(k)?'checked':''}></label>`).join('')}
+   <h3>Hunt info</h3>
+   ${Object.entries(HUNT_LABELS).map(([k,[t,n]])=>`<label class="tg"><span>${t}<small>${n}</small></span><input type="checkbox" data-h="${k}" ${HUNT[k]?'checked':''}></label>`).join('')}`);
+  content.querySelectorAll('[data-h]').forEach(c=>c.onchange=()=>{HUNT[c.dataset.h]=c.checked;saveHunt(); if(c.dataset.h==='cones')drawCones(); if(c.dataset.h==='log')drawLog(); hudExtra()});
   content.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{setBase(b.dataset.b);content.querySelectorAll('[data-b]').forEach(x=>x.classList.toggle('on',x===b))});
   content.querySelectorAll('[data-k]').forEach(c=>c.onchange=()=>toggle(c.dataset.k,c.checked));
 };
@@ -352,8 +357,8 @@ function showWp(i){
   const w=wps[i], ll=`${w.lat.toFixed(6)},${w.lng.toFixed(6)}`;
   open(`<h2>${esc(w.icon)} ${esc(w.name||'Waypoint')}</h2><div class="sub">${new Date(w.t).toLocaleDateString()} · ${ll}<span id="elev"></span></div>
     ${w.note?`<p>${esc(w.note)}</p>`:''}
-    <div class="acts"><button class="btn" id="we">Edit</button><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${ll}" target="_blank" rel="noopener">Directions</a><button class="btn" id="wd">Delete</button></div>`);
-  elev(w.lat,w.lng);
+    <div class="acts"><button class="btn" id="we">Edit</button><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${ll}" target="_blank" rel="noopener">Directions</a><button class="btn" id="wd">Delete</button></div><div id="wpw"></div>`);
+  elev(w.lat,w.lng); wpWind(w);
   $('we').onclick=()=>editWaypoint({...w,i},false);
   $('wd').onclick=()=>{wps.splice(i,1);store.set('lomWps',wps);drawWps();closeSheet()};
 }
@@ -362,12 +367,15 @@ function editWaypoint(w,isNew){
   open(`<h2>${isNew?'New waypoint':'Edit waypoint'}</h2>
     <div class="icons">${ICONS.map(([ic,t])=>`<button type="button" title="${t}" data-ic="${ic}" class="${ic===icon?'on':''}">${ic}</button>`).join('')}</div>
     <form class="f" id="wf"><input id="wn" placeholder="Name" value="${esc(w.name||'')}"><textarea id="wt" rows="2" placeholder="Notes">${esc(w.note||'')}</textarea>
+    <h3>Best winds for this spot (optional)</h3><div class="sub" style="font-size:12px">Pick the wind directions you can hunt it on — where the wind comes FROM.</div>
+    <div class="seg" style="flex-wrap:wrap" id="wwind">${DIRS8.map(d=>`<button type="button" data-wd8="${d}" class="${(w.winds||[]).includes(d)?'on':''}" style="flex:1 0 22%">${d}</button>`).join('')}</div>
     <div class="acts"><button class="btn pri" type="submit">Save</button></div></form>`);
   content.querySelectorAll('[data-ic]').forEach(b=>b.onclick=()=>{icon=b.dataset.ic;content.querySelectorAll('[data-ic]').forEach(x=>x.classList.toggle('on',x===b))});
+  content.querySelectorAll('[data-wd8]').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
   $('wf').onsubmit=ev=>{ev.preventDefault();
-    const v={lat:w.lat,lng:w.lng,icon,name:$('wn').value.trim(),note:$('wt').value.trim(),t:w.t||Date.now()};
+    const v={lat:w.lat,lng:w.lng,icon,name:$('wn').value.trim(),note:$('wt').value.trim(),t:w.t||Date.now(),winds:[...content.querySelectorAll('[data-wd8].on')].map(b=>b.dataset.wd8)};
     if(isNew) wps.push(v); else wps[w.i]=v;
-    store.set('lomWps',wps); drawWps(); closeSheet();
+    store.set('lomWps',wps); drawWps(); closeSheet(); if(typeof drawCones==='function') drawCones();
   };
 }
 drawWps();
@@ -532,11 +540,222 @@ $('sf').onsubmit=async ev=>{ev.preventDefault();
 
 // =================== HUD (center crosshair readout) ===================
 let hudT=null;
-function hud(){ const c=map.getCenter(); $('hud').innerHTML=`<b>${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</b><br><span id="hel">— ft</span> · z${map.getZoom()}`;
+function hud(){ const c=map.getCenter(); $('hud').innerHTML=`<b>${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</b><br><span id="hel">— ft</span> · z${map.getZoom()}<span id="hudx"></span>`; hudExtra();
   clearTimeout(hudT); hudT=setTimeout(()=>fetch(`https://epqs.nationalmap.gov/v1/json?x=${c.lng}&y=${c.lat}&units=Feet&wkid=4326`).then(r=>r.json()).then(j=>{const v=Number(j.value),el=$('hel');if(el&&isFinite(v)&&v>-1000)el.textContent=Math.round(v).toLocaleString()+' ft'}).catch(()=>{}),600) }
 map.on('moveend',hud);
 $('hud').onclick=()=>{const c=map.getCenter(),t=`${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`;navigator.clipboard?.writeText(t).then(()=>{$('hud').innerHTML='<b>Copied</b><br>'+t}).catch(()=>{})};
-// fix loc button target (svg inside button)
+// =================== HUNT INFO SETTINGS ===================
+const HUNT = Object.assign({wind:true,sun:true,cones:false,log:true}, store.get('lomHunt',{}));
+const saveHunt = () => store.set('lomHunt',HUNT);
+const HUNT_LABELS = {wind:['Wind on screen','Current wind at the crosshair'],sun:['Sun & moon on screen','Legal light, sunrise, sunset, moon'],cones:['Scent cones','Downwind cone from each stand'],log:['Hunt log pins','Sightings, shots, sign on the map']};
+
+// =================== WEATHER (National Weather Service, free) ===================
+const DIRS16=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const DIRS8=['N','NE','E','SE','S','SW','W','NW'];
+const degOf = d => {const i=DIRS16.indexOf(d); return i<0?null:i*22.5};
+const dirOf = deg => DIRS16[Math.round(((deg%360)+360)%360/22.5)%16];
+const arrow = deg => `<span style="display:inline-block;transform:rotate(${deg+180}deg)">↑</span>`; // points where the wind blows to
+const wxCache = store.get('lomWx',{});
+async function hourly(lat,lng){
+  const key=`${lat.toFixed(2)},${lng.toFixed(2)}`, c=wxCache[key];
+  if(c && Date.now()-c.at < 30*60000) return c.h;
+  try{
+    const p=await (await fetch(`https://api.weather.gov/points/${lat.toFixed(4)},${lng.toFixed(4)}`)).json();
+    const f=await (await fetch(p.properties.forecastHourly)).json();
+    const h=f.properties.periods.map(x=>{const m=String(x.windSpeed).match(/\d+/g)||[0];return {t:+new Date(x.startTime),dir:x.windDirection,deg:degOf(x.windDirection),mph:Math.max(...m.map(Number)),temp:x.temperature,pop:(x.probabilityOfPrecipitation&&x.probabilityOfPrecipitation.value)||0,sky:x.shortForecast}});
+    for(const k in wxCache) if(Date.now()-wxCache[k].at>6*3600000) delete wxCache[k];
+    wxCache[key]={at:Date.now(),h}; store.set('lomWx',wxCache); return h;
+  }catch(_){ return c? c.h : null } // offline: last saved forecast
+}
+const nowHour = h => h && (h.find(x=>x.t<=Date.now()&&Date.now()<x.t+3600000) || h[0]);
+function avgWind(hs){ if(!hs.length) return null; let x=0,y=0,s=0,t=0,p=0;
+  hs.forEach(h=>{ if(h.deg!=null){x+=Math.sin(h.deg*Math.PI/180);y+=Math.cos(h.deg*Math.PI/180)} s+=h.mph; t+=h.temp; p=Math.max(p,h.pop) });
+  const deg=(Math.atan2(x,y)*180/Math.PI+360)%360; return {deg,dir:dirOf(deg),mph:Math.round(s/hs.length),temp:Math.round(t/hs.length),pop:p} }
+const windOk = (winds,deg) => winds&&winds.length ? winds.some(w=>{const d=Math.abs(((degOf(w)-deg)%360+540)%360-180);return d<=25}) : null;
+
+// =================== SUN & MOON ===================
+const tfmt = d => d&&!isNaN(d) ? d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) : '—';
+const MOON = ['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent'];
+function sunDay(date,lat,lng){
+  const s=SunCalc.getTimes(date,lat,lng), m=SunCalc.getMoonIllumination(date), mt=SunCalc.getMoonTimes(date,lat,lng);
+  return {rise:s.sunrise,set:s.sunset,legalStart:new Date(+s.sunrise-30*60000),legalEnd:new Date(+s.sunset+30*60000),
+    moon:MOON[Math.round(m.phase*8)%8],illum:Math.round(m.fraction*100),moonRise:mt.rise,moonSet:mt.set};
+}
+// windows: morning = 1h before sunrise to 3h after; evening = 3h before sunset to 1h after
+function windows(h,lat,lng,days=7){
+  const out=[]; const d0=new Date(); d0.setHours(12,0,0,0);
+  for(let i=0;i<days;i++){ const d=new Date(+d0+i*86400000), s=sunDay(d,lat,lng);
+    const am=h?h.filter(x=>x.t>=+s.rise-3600000&&x.t<=+s.rise+3*3600000):[], pm=h?h.filter(x=>x.t>=+s.set-3*3600000&&x.t<=+s.set+3600000):[];
+    out.push({d,s,am:avgWind(am),pm:avgWind(pm)}); }
+  out.forEach((w,i)=>{ ['am','pm'].forEach(k=>{ if(w[k]) w[k].score=score(w[k], i?out[i-1][k]:null, w.s.illum) }) });
+  return out;
+}
+// Rough hunt score (estimate, not science): steady light wind, falling temps, dry, moon
+function score(w,prev,illum){
+  let s=0;
+  s += w.mph<=2?18 : w.mph<=12?32 : w.mph<=18?16 : 6;
+  const dt = prev? w.temp-prev.temp : 0; s += dt<=-8?28 : dt<=-4?22 : dt<4?14 : 6;
+  s += w.pop<20?22 : w.pop<50?16 : 6;
+  s += (illum<25||illum>75)?10:6;
+  return Math.min(100,Math.round(s*100/92));
+}
+const scoreColor = v => v>=75?'#2ecc71':v>=55?'#f1c40f':'#e74c3c';
+const chip = (w,winds) => { if(!w) return '<span style="color:var(--dim)">—</span>'; const ok=windOk(winds,w.deg);
+  return `<span style="display:inline-flex;gap:5px;align-items:center;padding:3px 7px;border-radius:8px;background:${ok==null?'#ffffff12':ok?'#2ecc7133':'#e74c3c33'};border:1px solid ${ok==null?'transparent':ok?'#2ecc71':'#e74c3c'}">${arrow(w.deg)} ${w.dir} ${w.mph}</span>` };
+
+// =================== HUNT SHEET ===================
+const here = () => lastFix ? [lastFix.coords.latitude,lastFix.coords.longitude,'your location'] : [map.getCenter().lat,map.getCenter().lng,'the crosshair'];
+$('tHunt').onclick = async () => {
+  const [lat,lng,where]=here();
+  open('<h2>Hunt conditions</h2><div class="sub">Loading forecast…</div>');
+  const h=await hourly(lat,lng), now=nowHour(h), wk=windows(h,lat,lng), t=wk[0].s;
+  const stands=wps.map((w,i)=>({w,i})).filter(x=>x.w.winds&&x.w.winds.length);
+  const swk=await Promise.all(stands.map(async x=>({...x,wk:windows(await hourly(x.w.lat,x.w.lng),x.w.lat,x.w.lng)})));
+  open(`<h2>Hunt conditions</h2><div class="sub">At ${where}${h?'':' · no forecast (offline or outside US)'}</div>
+    ${now?`<div style="display:flex;gap:16px;align-items:center;margin:6px 0 4px"><div style="font-size:44px;line-height:1;color:var(--acc)">${arrow(now.deg)}</div>
+      <div><div style="font-size:22px;font-weight:900">${now.dir} ${now.mph} mph</div><div class="sub" style="margin:0">${now.temp}°F · ${esc(now.sky)} · rain ${now.pop}%</div></div></div>`:''}
+    <h3>Today</h3><table>
+      <tr><td>Legal light*</td><td>${tfmt(t.legalStart)} – ${tfmt(t.legalEnd)}</td></tr>
+      <tr><td>Sunrise / sunset</td><td>${tfmt(t.rise)} / ${tfmt(t.set)}</td></tr>
+      <tr><td>Moon</td><td>${t.moon}, ${t.illum}% · rise ${tfmt(t.moonRise)} · set ${tfmt(t.moonSet)}</td></tr></table>
+    <div class="sub" style="font-size:12px">*30 min before sunrise to 30 min after sunset — check your state's regs for your season.</div>
+    <h3>7-day hunt score (estimate)</h3>
+    <table><tr><td>Day</td><td>Morning · Evening</td></tr>
+    ${wk.map(x=>`<tr><td>${x.d.toLocaleDateString([], {weekday:'short',month:'numeric',day:'numeric'})}</td><td>${['am','pm'].map(k=>x[k]?`<b style="color:${scoreColor(x[k].score)}">${x[k].score}</b> ${chip(x[k])} ${x[k].temp}°`:'—').join('<br>')}</td></tr>`).join('')}</table>
+    <div class="sub" style="font-size:12px">Score favors light steady wind, falling temps, dry weather and new/full moon. A rough guide, not a guarantee.</div>
+    <h3>Stand wind calendar</h3>
+    ${swk.length?`<div class="sub" style="font-size:12px">Green = forecast wind matches the stand's best winds.</div><table>${swk.map(x=>`<tr><td>${esc(x.w.icon)} ${esc(x.w.name||'Stand')}<small style="display:block;color:var(--dim)">best: ${x.w.winds.join(', ')}</small></td><td>${x.wk.slice(0,5).map(d=>`<div style="margin:2px 0">${d.d.toLocaleDateString([], {weekday:'short'})} ${chip(d.am,x.w.winds)} ${chip(d.pm,x.w.winds)}</div>`).join('')}</td></tr>`).join('')}</table>`
+      :'<div class="sub">Edit a waypoint and pick its best winds to see a calendar here.</div>'}
+    <div class="acts"><button class="btn" id="hSet">Show / hide on map</button></div>`);
+  $('hSet').onclick=()=>$('tLayers').click();
+};
+
+// =================== WAYPOINT WIND (card) ===================
+async function wpWind(w){
+  const el=$('wpw'); if(!el) return;
+  const h=await hourly(w.lat,w.lng); if(!h){el.innerHTML='<div class="sub">No forecast available.</div>';return}
+  const now=nowHour(h), ok=windOk(w.winds,now.deg), wk=windows(h,w.lat,w.lng,5);
+  el.innerHTML=`<h3>Wind</h3><div style="font-weight:800;font-size:17px">${arrow(now.deg)} ${now.dir} ${now.mph} mph now
+    ${ok==null?'':ok?' <span style="color:#2ecc71">· good wind</span>':' <span style="color:#e74c3c">· bad wind</span>'}</div>
+    ${w.winds&&w.winds.length?`<div class="sub">Best winds: ${w.winds.join(', ')}</div>`:'<div class="sub">Tap Edit to set this stand\'s best winds.</div>'}
+    <table>${wk.map(d=>`<tr><td>${d.d.toLocaleDateString([], {weekday:'short',month:'numeric',day:'numeric'})}</td><td>AM ${chip(d.am,w.winds)} &nbsp;PM ${chip(d.pm,w.winds)}</td></tr>`).join('')}</table>`;
+}
+
+// =================== SCENT CONES ===================
+const coneLayer=L.layerGroup();
+function destPoint(lat,lng,deg,m){const R=6378137,b=deg*Math.PI/180,a=lat*Math.PI/180,o=lng*Math.PI/180,d=m/R;
+  const la=Math.asin(Math.sin(a)*Math.cos(d)+Math.cos(a)*Math.sin(d)*Math.cos(b)); const lo=o+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(a),Math.cos(d)-Math.sin(a)*Math.sin(la));
+  return [la*180/Math.PI,lo*180/Math.PI]}
+async function drawCones(){
+  coneLayer.clearLayers(); if(!HUNT.cones) { map.removeLayer(coneLayer); return } coneLayer.addTo(map);
+  const stands=wps.filter(w=>w.icon==='🌲'||(w.winds&&w.winds.length));
+  for(const w of stands){ const h=await hourly(w.lat,w.lng), now=nowHour(h); if(!now||now.deg==null) continue;
+    const to=(now.deg+180)%360, len=90+now.mph*14, pts=[[w.lat,w.lng]];
+    for(let a=-30;a<=30;a+=6) pts.push(destPoint(w.lat,w.lng,to+a,len));
+    const ok=windOk(w.winds,now.deg);
+    L.polygon(pts,{color:ok===false?'#e74c3c':'#ffb27a',weight:1,fillColor:ok===false?'#e74c3c':'#ff6a00',fillOpacity:.22,interactive:false}).addTo(coneLayer);
+  }
+}
+setInterval(()=>HUNT.cones&&drawCones(),30*60000);
+
+// =================== HUNT LOG ===================
+const LOG_TYPES=[['👀','Saw deer'],['🦌','Saw buck'],['🫎','Saw elk'],['🔊','Heard bugle/grunt'],['🎯','Shot'],['🩸','Hit / blood'],['🌿','Rub / scrape / sign'],['🐗','Hogs']];
+let hlog=store.get('lomLog',[]);
+const logLayer=L.layerGroup();
+function drawLog(){ logLayer.clearLayers(); if(!HUNT.log){map.removeLayer(logLayer);return} logLayer.addTo(map);
+  hlog.forEach((e,i)=>{ const m=L.marker([e.lat,e.lng],{icon:L.divIcon({className:'wp',iconSize:[0,0],html:`<div style="width:26px;height:26px;border-color:#ffb27a"><em style="font-size:13px">${esc(e.icon)}</em></div>`})}).addTo(logLayer);
+    m.on('click',ev=>{L.DomEvent.stopPropagation(ev); showLog(i)}) }) }
+function showLog(i){ const e=hlog[i];
+  open(`<h2>${esc(e.icon)} ${esc(e.type)}</h2><div class="sub">${new Date(e.t).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</div>
+    ${e.note?`<p>${esc(e.note)}</p>`:''}<table>${e.wind?`<tr><td>Wind</td><td>${arrow(degOf(e.wind.dir)||0)} ${e.wind.dir} ${e.wind.mph} mph</td></tr>`:''}${e.temp!=null?`<tr><td>Temp</td><td>${e.temp}°F</td></tr>`:''}
+    <tr><td>Sun</td><td>${esc(e.light||'')}</td></tr><tr><td>Moon</td><td>${esc(e.moon||'')}</td></tr></table>
+    <div class="acts"><button class="btn" id="lgd">Delete</button></div>`);
+  $('lgd').onclick=()=>{hlog.splice(i,1);store.set('lomLog',hlog);drawLog();closeSheet()} }
+$('tLog').onclick=()=>{
+  const [lat,lng,where]=here();
+  open(`<h2>Log it</h2><div class="sub">Saves time, spot (${where}), wind, temp and moon.</div>
+    <div class="icons" style="grid-template-columns:repeat(4,1fr)">${LOG_TYPES.map(([ic,t],k)=>`<button type="button" data-lt="${k}" style="height:64px;font-size:13px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--ink)"><span style="font-size:22px">${ic}</span>${t}</button>`).join('')}</div>
+    <form class="f" id="lgf"><input id="lgn" placeholder="Optional note (e.g. 8pt, heading east)"></form>
+    <h3>Recent</h3>${hlog.slice(-6).reverse().map(e=>`<div class="row"><span style="font-size:20px">${esc(e.icon)}</span><span class="t">${esc(e.type)}<small>${new Date(e.t).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})}${e.wind?' · '+e.wind.dir+' '+e.wind.mph:''}</small></span></div>`).join('')||'<div class="sub">Nothing logged yet.</div>'}`);
+  content.querySelectorAll('[data-lt]').forEach(b=>b.onclick=async()=>{
+    const [ic,type]=LOG_TYPES[b.dataset.lt], d=new Date(), s=sunDay(d,lat,lng);
+    const light = d<s.rise ? Math.round((s.rise-d)/60000)+' min before sunrise' : d<s.set ? Math.round((s.set-d)/60000)+' min before sunset' : Math.round((d-s.set)/60000)+' min after sunset';
+    const e={t:+d,lat,lng,icon:ic,type,note:$('lgn').value.trim(),light,moon:`${s.moon}, ${s.illum}%`};
+    b.style.background='var(--acc)';
+    const now=nowHour(await hourly(lat,lng)); if(now){e.wind={dir:now.dir,mph:now.mph};e.temp=now.temp}
+    hlog.push(e); store.set('lomLog',hlog); drawLog(); $('tLog').click();
+  });
+};
+
+// =================== GPX / KML EXPORT & IMPORT ===================
+const x = v => String(v==null?'':v).replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c]));
+function toGPX(){
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="LandMap" xmlns="http://www.topografix.com/GPX/1/1">\n`+
+    wps.map(w=>`<wpt lat="${w.lat}" lon="${w.lng}"><time>${new Date(w.t).toISOString()}</time><name>${x(w.name||'Waypoint')}</name><desc>${x(w.note)}</desc><sym>${x(w.icon)}</sym></wpt>`).join('\n')+'\n'+
+    hlog.map(e=>`<wpt lat="${e.lat}" lon="${e.lng}"><time>${new Date(e.t).toISOString()}</time><name>${x(e.type)}</name><desc>${x([e.note,e.wind&&('Wind '+e.wind.dir+' '+e.wind.mph+' mph'),e.light].filter(Boolean).join(' · '))}</desc><sym>${x(e.icon)}</sym><type>log</type></wpt>`).join('\n')+'\n'+
+    tracks.map(t=>`<trk><name>${x(t.name)}</name><trkseg>${t.pts.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join('')}</trkseg></trk>`).join('\n')+'\n</gpx>';
+}
+function toKML(){
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>LandMap</name>\n`+
+    wps.concat(hlog.map(e=>({lat:e.lat,lng:e.lng,name:e.type,note:e.note,icon:e.icon}))).map(w=>`<Placemark><name>${x((w.icon||'')+' '+(w.name||'Waypoint'))}</name><description>${x(w.note)}</description><Point><coordinates>${w.lng},${w.lat},0</coordinates></Point></Placemark>`).join('\n')+'\n'+
+    tracks.map(t=>`<Placemark><name>${x(t.name)}</name><LineString><coordinates>${t.pts.map(p=>p[1]+','+p[0]+',0').join(' ')}</coordinates></LineString></Placemark>`).join('\n')+'\n</Document></kml>';
+}
+async function shareFile(name,text,type){
+  const file=new File([text],name,{type});
+  try{ if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); return } }catch(e){ if(e&&e.name==='AbortError') return }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(file); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+}
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function importFile(f){
+  let txt;
+  if(/\.kmz$/i.test(f.name)){ if(!window.JSZip) await loadScript('https://unpkg.com/jszip@3.10.1/dist/jszip.min.js');
+    const z=await JSZip.loadAsync(f); const k=Object.keys(z.files).find(n=>/\.kml$/i.test(n)); txt=k?await z.files[k].async('string'):'' }
+  else txt=await f.text();
+  const doc=new DOMParser().parseFromString(txt,'application/xml'); const q=(el,t)=>{const n=el.getElementsByTagName(t)[0];return n?n.textContent.trim():''};
+  let nw=0,nt=0;
+  for(const p of doc.getElementsByTagName('wpt')){ const lat=+p.getAttribute('lat'),lng=+p.getAttribute('lon'); if(!isFinite(lat)||!isFinite(lng)) continue;
+    const sym=q(p,'sym'); wps.push({lat,lng,icon:ICONS.some(i=>i[0]===sym)?sym:'📍',name:q(p,'name'),note:q(p,'desc')||q(p,'cmt'),t:Date.parse(q(p,'time'))||Date.now()}); nw++ }
+  for(const tk of [...doc.getElementsByTagName('trk'),...doc.getElementsByTagName('rte')]){ const pts=[...tk.getElementsByTagName('trkpt'),...tk.getElementsByTagName('rtept')].map(p=>[+p.getAttribute('lat'),+p.getAttribute('lon')]).filter(p=>isFinite(p[0])&&isFinite(p[1]));
+    if(pts.length>1){tracks.push({t:Date.now(),pts,name:q(tk,'name')||'Imported track'});nt++} }
+  for(const pm of doc.getElementsByTagName('Placemark')){ const name=q(pm,'name'), desc=q(pm,'description').replace(/<[^>]+>/g,' ').trim();
+    const pt=pm.getElementsByTagName('Point')[0], ls=pm.getElementsByTagName('LineString')[0]||pm.getElementsByTagName('LinearRing')[0];
+    const coords=el=>q(el,'coordinates').split(/\s+/).map(c=>c.split(',').map(Number)).filter(c=>c.length>=2&&isFinite(c[0])&&isFinite(c[1])).map(c=>[c[1],c[0]]);
+    if(pt){const c=coords(pt)[0]; if(c){wps.push({lat:c[0],lng:c[1],icon:'📍',name,note:desc,t:Date.now()});nw++}}
+    else if(ls){const c=coords(ls); if(c.length>1){tracks.push({t:Date.now(),pts:c,name:name||'Imported line'});nt++}} }
+  store.set('lomWps',wps); store.set('lomTracks',tracks); drawWps(); drawTracks();
+  return [nw,nt];
+}
+function showIO(){
+  open(`<h2>Import / export</h2><div class="sub">Move waypoints, hunt log and tracks to or from onX, Garmin, Google Earth, or a buddy's phone.</div>
+    <h3>Export</h3><div class="acts"><button class="btn" id="eg">GPX file</button><button class="btn" id="ek">KML file</button></div>
+    <h3>Import</h3><div class="sub">GPX, KML or KMZ (onX exports these from its web map).</div>
+    <input type="file" id="imf" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" style="color:var(--ink)">
+    <div class="sub" id="ims"></div>`);
+  $('eg').onclick=()=>shareFile(`landmap-${new Date().toLocaleDateString().replace(/\//g,'-')}.gpx`,toGPX(),'application/gpx+xml');
+  $('ek').onclick=()=>shareFile(`landmap-${new Date().toLocaleDateString().replace(/\//g,'-')}.kml`,toKML(),'application/vnd.google-earth.kml+xml');
+  $('imf').onchange=async ev=>{const f=ev.target.files[0]; if(!f) return; $('ims').textContent='Importing…';
+    try{const [a,b]=await importFile(f); $('ims').textContent=`Added ${a} waypoints and ${b} tracks.`}catch(_){ $('ims').textContent='Could not read that file.'}};
+}
+
+// =================== MORE MENU ===================
+$('tMore').onclick=()=>{
+  open(`<h2>More</h2>
+    ${[['tSaved','Saved','Waypoints, tracks, offline areas, backup'],['tMeasure','Measure','Distance and acres'],['tOffline','Offline','Save this area for no-signal use'],['io','Import / export','GPX, KML, KMZ — onX, Garmin, Google Earth']]
+      .map(([id,t,s])=>`<div class="row" data-go="${id}" style="cursor:pointer"><span class="t">${t}<small>${s}</small></span><span style="color:var(--dim)">›</span></div>`).join('')}`);
+  content.querySelectorAll('[data-go]').forEach(r=>r.onclick=()=>{ const id=r.dataset.go; if(id==='io') showIO(); else { if(id==='tMeasure') closeSheet(); $(id).click() } });
+};
+
+// =================== HUD wind + sun ===================
+let hudW=null;
+async function hudExtra(){
+  const el=$('hudx'); if(!el) return; const c=map.getCenter(); let s='';
+  if(HUNT.wind){ const now=nowHour(await hourly(c.lat,c.lng)); if(now) s+=`<br>Wind ${arrow(now.deg)} ${now.dir} ${now.mph} · ${now.temp}°F` }
+  if(HUNT.sun){ const t=sunDay(new Date(),c.lat,c.lng); s+=`<br>Light ${tfmt(t.legalStart)}–${tfmt(t.legalEnd)} · ${t.moon.replace(/ moon/,'')} ${t.illum}%` }
+  if($('hudx')) $('hudx').innerHTML=s;
+}
+map.on('moveend',()=>{clearTimeout(hudW);hudW=setTimeout(hudExtra,900)});
+drawLog(); drawCones();
+
 setHint(); loadNames(); hud();
 }
 </script>

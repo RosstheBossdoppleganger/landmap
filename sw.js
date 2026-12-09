@@ -1,7 +1,7 @@
 // Offline support for the land map: keeps the app and saved map tiles on the phone.
-const SHELL = 'landmap-shell-v6', TILES = 'landmap-tiles';
+const SHELL = 'landmap-shell-v7', TILES = 'landmap-tiles';
 const APP = ['./', 'index.html', '3d.html', 'manifest.json', './apple-touch-icon.png',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'https://unpkg.com/suncalc@1.9.0/suncalc.js',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css', 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => Promise.all(APP.map(u => c.add(u).catch(() => {})))));
