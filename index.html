@@ -117,6 +117,16 @@ label.tg input:checked{background:var(--acc)}label.tg input:checked:before{trans
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/suncalc@1.9.0/suncalc.js"></script>
 <script>
+// =================== CRASH RECORDER ===================
+// Saves what the app is doing. If Safari crashes, the next open shows it and skips that feature.
+var FL_LAST=null, FL_SKIP={};
+try{ FL_LAST=localStorage.getItem('fl_stage'); }catch(_){}
+if(FL_LAST && FL_LAST!=='ok'){ FL_SKIP[FL_LAST]=true; try{ localStorage.setItem('fl_skip',JSON.stringify(FL_SKIP)); }catch(_){} }
+try{ var prevSkip=JSON.parse(localStorage.getItem('fl_skip')||'{}'); for(var k in prevSkip) FL_SKIP[k]=true; }catch(_){}
+function flStage(s){ try{ localStorage.setItem('fl_stage',s); }catch(_){} }
+flStage('startup');
+</script>
+<script>
 {
 // =================== DATA SOURCES ===================
 const TX = {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer', owner:'OWNER_NAME', box:[25.8,-106.7,36.6,-93.4],
@@ -190,9 +200,10 @@ function exportUrl(url, layers, x, y, z, ts){
   return `${url}/export?bbox=${xmin},${ymax-size},${xmin+size},${ymax}&bboxSR=3857&imageSR=3857&size=${ts},${ts}&format=png32&transparent=true&dpi=96&f=image${layers?'&layers='+encodeURIComponent(layers):''}`;
 }
 const ExportTiles = L.TileLayer.extend({
-  initialize(url, layers, opts){ this._u=url; this._ly=layers; L.TileLayer.prototype.initialize.call(this,'',Object.assign({tileSize:512,maxZoom:20},opts)) },
+  initialize(url, layers, opts){ this._u=url; this._ly=layers; L.TileLayer.prototype.initialize.call(this,'',Object.assign({tileSize:512,maxZoom:20,keepBuffer:1,updateWhenIdle:true},opts)) },
   getTileUrl(c){ return exportUrl(this._u,this._ly,c.x,c.y,c.z,this.getTileSize().x) }
 });
+const bnd = s => L.latLngBounds([s.box[0],s.box[1]],[s.box[2],s.box[3]]); // only load a server's tiles inside its own area
 const tl = (u,o) => L.tileLayer(u,Object.assign({maxZoom:20,maxNativeZoom:19},o));
 
 const BASES = {
@@ -202,11 +213,11 @@ const BASES = {
 };
 const OVER = {
   publicLand: {label:'Public land', note:'BLM, Forest Service, state, parks — color by agency', layer: tl(URL_.publicLand+'/tile/{z}/{y}/{x}',{maxNativeZoom:14,opacity:.45,attribution:'BLM SMA'}), tiles:{tpl:URL_.publicLand+'/tile/{z}/{y}/{x}',max:14}},
-  units: {label:'Hunt units', note:'Colorado GMUs + state wildlife areas; Texas public hunt lands', layer: L.layerGroup([new ExportTiles(URL_.coUnits,'show:34,46',{opacity:.9,minZoom:6}), new ExportTiles(URL_.txHunt,'',{opacity:.9,minZoom:6})]), ex:[[URL_.coUnits,'show:34,46',CO],[URL_.txHunt,'',TX]]},
+  units: {label:'Hunt units', note:'Colorado GMUs + state wildlife areas; Texas public hunt lands', layer: L.layerGroup([new ExportTiles(URL_.coUnits,'show:34,46',{opacity:.9,minZoom:6,bounds:bnd(CO)}), new ExportTiles(URL_.txHunt,'',{opacity:.9,minZoom:8,bounds:bnd(TX)})]), ex:[[URL_.coUnits,'show:34,46',CO],[URL_.txHunt,'',TX]]},
   roads: {label:'Forest roads & trails', note:'USFS motor vehicle use map — open/seasonal', layer: new ExportTiles(URL_.mvum,'',{minZoom:9}), ex:[[URL_.mvum,'',null]]},
   contours: {label:'Contour lines', note:'USGS elevation contours', layer: new ExportTiles(URL_.contours,'',{opacity:.85,minZoom:11}), ex:[[URL_.contours,'',null]]},
-  parcels: {label:'Property lines', note:'Texas, Colorado + Tulsa-area Oklahoma counties', layer: L.layerGroup(SOURCES.map(s=>new ExportTiles(s.url,'',{minZoom:PARCEL_ZOOM}))), ex:SOURCES.map(s=>[s.url,'',s]), min:PARCEL_ZOOM},
-  okState: {label:'Oklahoma state trust land', note:'Land Office surface tracts — leaseholder, acres, lease dates', layer: new ExportTiles(URL_.okState,'show:0,5',{opacity:.85,minZoom:8}), ex:[[URL_.okState,'show:0,5',OK]]},
+  parcels: {label:'Property lines', note:'Texas, Colorado + Tulsa-area Oklahoma counties', layer: L.layerGroup(SOURCES.map(s=>new ExportTiles(s.url,'',{minZoom:PARCEL_ZOOM,bounds:bnd(s)}))), ex:SOURCES.map(s=>[s.url,'',s]), min:PARCEL_ZOOM},
+  okState: {label:'Oklahoma state trust land', note:'Land Office surface tracts — leaseholder, acres, lease dates', layer: new ExportTiles(URL_.okState,'show:0,5',{opacity:.85,minZoom:8,bounds:bnd(OK)}), ex:[[URL_.okState,'show:0,5',OK]]},
   names: {label:'Owner names', note:'Shown when zoomed in close', layer: L.layerGroup()}
 };
 const prefs = store.get('lomLayers',{base:'sat',on:{parcels:true,names:true}});
@@ -259,7 +270,7 @@ const idb = (()=>{let p=null;
   return {add:v=>tx('readwrite',s=>s.add(v)), all:()=>tx('readonly',s=>s.getAll()), clear:()=>tx('readwrite',s=>s.clear())};
 })();
 let offAreas=null;
-async function offline(){ if(!offAreas){try{offAreas=await idb.all()||[]}catch(_){offAreas=[]}} return offAreas }
+async function offline(){ if(FL_SKIP.offlinedb) return []; if(!offAreas){flStage('offlinedb');try{offAreas=await idb.all()||[]}catch(_){offAreas=[]} flStage('ok')} return offAreas }
 function pip(x,y,r){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[xi,yi]=r[i],[xj,yj]=r[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
 async function offlineHit(lat,lng){
   for(const a of await offline()){ const[w,s,e,nn]=a.bbox; if(lng<w||lng>e||lat<s||lat>nn) continue;
@@ -351,7 +362,7 @@ async function parcelsIn(s,w,so,e,no,deg,ms=20000){
   return (d.results||[]).map(r=>({attributes:r.attributes||{},geometry:r.geometry}));
 }
 async function loadNames(){
-  nameLayer.clearLayers();
+  nameLayer.clearLayers(); if(FL_SKIP.names) return; flStage('names');
   if(!isOn('names') || map.getZoom()<LABEL_ZOOM) return;
   const my=++reqId, b=map.getBounds(), deg=(b.getEast()-b.getWest())/map.getSize().x;
   const feats=[];
@@ -363,6 +374,7 @@ async function loadNames(){
       for(const a of await offline()) for(const f of a.feats) if(f.s===s.name&&f.r&&f.r[0]){const c=centroid(f.r[0]); if(b.contains(c)) feats.push([ownerOf(s,f.a),f.r[0]])}
     }
   }
+  flStage('ok');
   if(my!==reqId) return;
   nameLayer.clearLayers();
   let shown=0;
@@ -506,7 +518,9 @@ $('tSaved').onclick = async () => {
 };
 
 // =================== OFFLINE SAVE ===================
-if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Offline helper retired (it crashed iPhone Safari). Remove any old copy and its saved tiles.
+if('serviceWorker' in navigator){ navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{}); }
+try{ caches.keys().then(ks=>ks.forEach(k=>caches.delete(k))) }catch(_){}
 function tileRange(b,z,ts){ const p1=map.project(b.getNorthWest(),z).divideBy(ts).floor(), p2=map.project(b.getSouthEast(),z).divideBy(ts).floor(); return [p1.x,p2.x,p1.y,p2.y] }
 function planOffline(){
   const b=map.getBounds(), z0=Math.max(Math.floor(map.getZoom())-1,10), urls=[];
@@ -525,12 +539,12 @@ function planOffline(){
   return urls;
 }
 $('tOffline').onclick=()=>{
-  const urls=planOffline();
+  const urls=[];
   const sw=!!(navigator.serviceWorker&&navigator.serviceWorker.controller);
   const tooBig=urls.length>3000;
   open(`<h2>Save this area for offline</h2>
     <div class="sub">Saves what's on screen now: the map${base==='sat'?' (switch base map to USGS photo or Topo first — Esri satellite can\'t be saved)':''}, the layers you have on, and every parcel's owner info. Zoom levels ${Math.max(Math.floor(map.getZoom())-1,10)}–16.</div>
-    <table><tr><td>Map tiles</td><td>${urls.length.toLocaleString()}</td></tr><tr><td>About</td><td>${Math.round(urls.length*0.03)} MB</td></tr></table>
+    <div class="sub">For now this saves property owners and lines info for taps with no signal. The map picture itself still needs signal.</div>
     
     ${tooBig?'<p><b>Too big.</b> Zoom in to a smaller area (under 3,000 tiles).</p>':''}
     <form class="f" id="of"><input id="on" placeholder="Name this area" value="Area ${new Date().toLocaleDateString()}">
@@ -784,15 +798,22 @@ $('tMore').onclick=()=>{
 // =================== HUD wind + sun ===================
 let hudW=null;
 async function hudExtra(){
-  const el=$('hudx'); if(!el) return; const c=map.getCenter(); let s='';
+  const el=$('hudx'); if(!el||FL_SKIP.weather) return; flStage('weather'); const c=map.getCenter(); let s='';
   if(HUNT.wind){ const now=nowHour(await hourly(c.lat,c.lng)); if(now) s+=`<br>Wind ${windTxt(now)} · ${now.temp}°F` }
   if(HUNT.sun){ const t=sunDay(new Date(),c.lat,c.lng); s+=`<br>Light ${tfmt(t.legalStart)}–${tfmt(t.legalEnd)} · ${t.moon.replace(/ moon/,'')} ${t.illum}%` }
-  if($('hudx')) $('hudx').innerHTML=s;
+  if($('hudx')) $('hudx').innerHTML=s; flStage('ok');
 }
 map.on('moveend',()=>{clearTimeout(hudW);hudW=setTimeout(hudExtra,900)});
 drawLog(); drawCones();
 
 setHint(); loadNames(); hud();
+setTimeout(()=>{ if(!FL_LAST||FL_LAST==='ok') flStage('ok'); else flStage('ok'); },6000);
+if(FL_LAST && FL_LAST!=='ok'){
+  const names={startup:'starting up',names:'loading owner names',offlinedb:'reading saved offline areas',weather:'loading the wind/weather line'};
+  open(`<h2>Fenceline recovered from a crash</h2><div class="sub">Last time Safari crashed while <b>${esc(names[FL_LAST]||FL_LAST)}</b>. That feature is switched off for now so the app stays open.</div>
+    <div class="sub">Send Claude a screenshot of this.</div><div class="acts"><button class="btn" id="flReset">Turn everything back on</button></div>`);
+  $('flReset').onclick=()=>{ try{localStorage.removeItem('fl_skip');localStorage.setItem('fl_stage','ok')}catch(_){} location.reload() };
+}
 // open on the person's current location (unless a link or the 3D view sent a spot)
 if(!hashStart && startGPS()) $('loc').classList.add('on');
 }
