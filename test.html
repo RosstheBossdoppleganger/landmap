@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fenceline crash test</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+html,body{margin:0;height:100%;font:15px/1.4 -apple-system,system-ui,sans-serif;background:#111;color:#eee}
+#map{position:absolute;left:0;right:0;top:0;height:55%}
+#log{position:absolute;left:0;right:0;bottom:0;height:45%;overflow:auto;padding:10px 12px;background:#000;font:13px/1.45 ui-monospace,Menlo,monospace}
+.bad{color:#ff6b6b;font-weight:700}.ok{color:#6ee7b7}.big{font-size:16px;color:#ffd166;font-weight:700}
+button{font:700 15px -apple-system;padding:10px 14px;border-radius:10px;border:0;margin:6px 6px 0 0;background:#ff6a00;color:#fff}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="log"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+// Loads Fenceline's pieces one at a time. Before each step it saves the step name,
+// so if Safari crashes, the next visit shows which step was running.
+const log=document.getElementById('log');
+const say=(t,c)=>{const d=document.createElement('div');if(c)d.className=c;d.textContent=t;log.appendChild(d);log.scrollTop=1e9};
+let prev=null; try{prev=localStorage.getItem('fl_test_stage')}catch(_){}
+if(prev&&prev!=='DONE'){ say('LAST TIME SAFARI CRASHED DURING STEP:','big'); say('  '+prev,'bad'); say('Screenshot this and send it to Claude.','big'); say(' ') }
+else if(prev==='DONE') say('Last run finished with no crash.','ok');
+
+const E=20037508.342789244;
+const Exp=L.TileLayer.extend({initialize(u,ly,o){this._u=u;this._ly=ly;L.TileLayer.prototype.initialize.call(this,'',Object.assign({tileSize:512,maxZoom:20},o))},
+  getTileUrl(c){const s=2*E*512/(256*Math.pow(2,c.z)),x=-E+c.x*s,y=E-c.y*s;return `${this._u}/export?bbox=${x},${y-s},${x+s},${y}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&dpi=96&f=image${this._ly?'&layers='+encodeURIComponent(this._ly):''}`}});
+const map=L.map('map',{zoomControl:false}).setView([32.133,-95.308],16);
+const TXP='https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function jsonp(url,p,ms=12000){return new Promise((res,rej)=>{const cb='cb'+Math.random().toString(36).slice(2),s=document.createElement('script');const t=setTimeout(()=>{fin();rej(new Error('timeout'))},ms);
+  function fin(){clearTimeout(t);delete window[cb];s.remove()} window[cb]=d=>{fin();res(d)}; s.onerror=()=>{fin();rej(new Error('network'))}; s.src=url+'?'+new URLSearchParams({...p,f:'json',callback:cb}); document.body.appendChild(s)})}
+
+const steps=[
+ ['1 Satellite map', async()=>{L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19}).addTo(map)}],
+ ['2 Road + place labels', async()=>{['Reference/World_Transportation','Reference/World_Boundaries_and_Places'].forEach(p=>L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${p}/MapServer/tile/{z}/{y}/{x}`,{maxZoom:20,maxNativeZoom:19}).addTo(map))}],
+ ['3 Inter font (Google Fonts)', async()=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap';document.head.appendChild(l);document.body.style.fontFamily='Inter,-apple-system'}],
+ ['4 Texas property lines (server may be down)', async()=>{new Exp(TXP,'',{minZoom:14}).addTo(map)}],
+ ['5 Texas owner lookup (JSONP)', async()=>{try{const b=map.getBounds(),env=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(',');const d=await jsonp(TXP+'/identify',{geometry:env,geometryType:'esriGeometryEnvelope',sr:4326,layers:'all',tolerance:0,mapExtent:env,imageDisplay:'800,800,96',returnGeometry:true});say('   owners returned: '+((d.results||[]).length))}catch(e){say('   lookup failed: '+e.message)}}],
+ ['6 120 text labels with shadows', async()=>{const c=map.getCenter();for(let i=0;i<120;i++)L.marker([c.lat+(Math.random()-.5)*.006,c.lng+(Math.random()-.5)*.008],{interactive:false,icon:L.divIcon({className:'',iconSize:[0,0],html:'<span style="display:block;transform:translate(-50%,-50%);width:max-content;font:800 10.5px Inter,sans-serif;text-transform:uppercase;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000">SMITH JOHN AND MARY</span>'})}).addTo(map)}],
+ ['7 Waypoint pins (rotated CSS)', async()=>{const c=map.getCenter();for(let i=0;i<10;i++)L.marker([c.lat+(Math.random()-.5)*.004,c.lng+(Math.random()-.5)*.004],{icon:L.divIcon({className:'',iconSize:[0,0],html:'<div style="transform:translate(-50%,-100%);width:34px;height:34px;border-radius:50% 50% 50% 0;rotate:-45deg;background:#111;border:2px solid #ff6a00;display:grid;place-items:center"><em style="rotate:45deg;font-style:normal">🌲</em></div>'})}).addTo(map)}],
+ ['8 Weather forecast (weather.gov)', async()=>{try{const p=await (await fetch('https://api.weather.gov/points/32.1330,-95.3081')).json();const f=await (await fetch(p.properties.forecastHourly)).json();say('   periods: '+f.properties.periods.length)}catch(e){say('   weather failed: '+e.message)}}],
+ ['9 Sun & moon library', async()=>{await new Promise((r,j)=>{const s=document.createElement('script');s.src='https://unpkg.com/suncalc@1.9.0/suncalc.js';s.onload=r;s.onerror=j;document.head.appendChild(s)});say('   sunrise '+SunCalc.getTimes(new Date(),32.13,-95.3).sunrise.toLocaleTimeString())}],
+ ['10 Elevation lookup', async()=>{try{const j=await (await fetch('https://epqs.nationalmap.gov/v1/json?x=-95.308&y=32.133&units=Feet&wkid=4326')).json();say('   elevation '+j.value)}catch(e){say('   elevation failed')}}],
+ ['11 Public land + hunt unit + contour overlays', async()=>{L.tileLayer('https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:14,opacity:.45}).addTo(map);new Exp('https://tpwd.texas.gov/server/rest/services/Wildlife/TPWD_PublicHuntLocatorMap/MapServer','',{opacity:.9}).addTo(map);new Exp('https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer','',{opacity:.85}).addTo(map)}],
+ ['12 Toggle switches + panels (CSS)', async()=>{const d=document.createElement('div');d.innerHTML='<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" checked style="appearance:none;-webkit-appearance:none;width:50px;height:30px;border-radius:15px;background:#ff6a00;position:relative">Switch test</label>';log.appendChild(d)}],
+ ['13 Saved data on this phone (localStorage)', async()=>{let n=0,b=0;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);n++;b+=(localStorage.getItem(k)||'').length}}catch(_){}say('   keys '+n+', size '+Math.round(b/1024)+' KB')}],
+ ['14 Old offline storage check', async()=>{try{const ks=await caches.keys();say('   caches: '+(ks.join(', ')||'none'));const rs=navigator.serviceWorker?await navigator.serviceWorker.getRegistrations():[];say('   service workers: '+rs.length)}catch(e){say('   check failed: '+e.message)}}],
+ ['15 GPS location', async()=>{await new Promise(r=>{if(!navigator.geolocation)return r();navigator.geolocation.getCurrentPosition(p=>{say('   got GPS');map.setView([p.coords.latitude,p.coords.longitude],16);r()},()=>{say('   GPS denied/failed');r()},{enableHighAccuracy:true,timeout:10000})})}],
+ ['16 Pan and zoom around', async()=>{for(let i=0;i<6;i++){map.setZoom(i%2?15:17);await wait(800);map.panBy([150*(i%2?1:-1),100]);await wait(800)}}],
+];
+async function run(){
+  say('Running '+steps.length+' steps. Leave this open about a minute.');
+  for(const [name,fn] of steps){
+    try{localStorage.setItem('fl_test_stage',name)}catch(_){}
+    say('▶ '+name);
+    try{await fn()}catch(e){say('   error: '+e.message,'bad')}
+    await wait(2500);
+    say('   ✓ ok','ok');
+  }
+  try{localStorage.setItem('fl_test_stage','DONE')}catch(_){}
+  say('ALL STEPS FINISHED WITHOUT A CRASH.','big'); say('Screenshot this and send it to Claude.','big');
+}
+const btn=document.createElement('button');btn.textContent=prev&&prev!=='DONE'?'Run the test again':'Start test';btn.onclick=()=>{btn.remove();run()};log.appendChild(btn);
+}
+</script>
+</body>
+</html>
