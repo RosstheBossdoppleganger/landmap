@@ -317,16 +317,20 @@ async function layerId(s){ if(s.url in layerIds) return layerIds[s.url];
 function centroid(r){let A=0,x=0,y=0;for(let i=0,j=r.length-1;i<r.length;j=i++){const[x0,y0]=r[j],[x1,y1]=r[i],f=x0*y1-x1*y0;A+=f;x+=(x0+x1)*f;y+=(y0+y1)*f}
   return Math.abs(A)<1e-14?[r[0][1],r[0][0]]:[y/(3*A),x/(3*A)]}
 const ownerOf = (s,at) => {const k=s.owner in at?s.owner:Object.keys(at).find(x=>/owner/i.test(x)&&!/addr|city|st|zip|care|2/i.test(x)); return k?at[k]:null};
+async function parcelsIn(s,w,so,e,no,deg,ms=20000){
+  const env=[w,so,e,no].join(',');
+  const d=await jsonp(s.url+'/identify',{geometry:env,geometryType:'esriGeometryEnvelope',sr:4326,layers:'all',tolerance:0,mapExtent:env,imageDisplay:'800,800,96',returnGeometry:true,maxAllowableOffset:deg},ms);
+  if(d.error) throw new Error(d.error.message);
+  return (d.results||[]).map(r=>({attributes:r.attributes||{},geometry:r.geometry}));
+}
 async function loadNames(){
   nameLayer.clearLayers();
   if(!isOn('names') || map.getZoom()<LABEL_ZOOM) return;
   const my=++reqId, b=map.getBounds(), deg=(b.getEast()-b.getWest())/map.getSize().x;
   const feats=[];
   for(const s of SOURCES.filter(s=>!(b.getNorth()<s.box[0]||b.getSouth()>s.box[2]||b.getEast()<s.box[1]||b.getWest()>s.box[3]))){
-    const id=await layerId(s);
-    const q={where:'1=1',geometry:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(','),geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:s.owner,returnGeometry:true,outSR:4326,maxAllowableOffset:deg*2};
-    try{let d=await jsonp(`${s.url}/${id}/query`,q,20000); if(d.error) d=await jsonp(`${s.url}/${id}/query`,{...q,outFields:'*'},20000);
-      (d.features||[]).forEach(f=>feats.push([ownerOf(s,f.attributes||{}),f.geometry&&f.geometry.rings&&f.geometry.rings[0]]));
+    try{const fs=await parcelsIn(s,b.getWest(),b.getSouth(),b.getEast(),b.getNorth(),deg*2);
+      fs.forEach(f=>feats.push([ownerOf(s,f.attributes),f.geometry&&f.geometry.rings&&f.geometry.rings[0]]));
     }catch(_){ // no signal: use saved areas
       for(const a of await offline()) for(const f of a.feats) if(f.s===s.name&&f.r&&f.r[0]){const c=centroid(f.r[0]); if(b.contains(c)) feats.push([ownerOf(s,f.a),f.r[0]])}
     }
@@ -512,13 +516,15 @@ $('tOffline').onclick=()=>{
     ps.textContent='Saving parcel owners…';
     const feats=[];
     for(const s of SOURCES.filter(s=>!(b.getNorth()<s.box[0]||b.getSouth()>s.box[2]||b.getEast()<s.box[1]||b.getWest()>s.box[3]))){
-      const id=await layerId(s);
-      for(let off=0; off<20000; off+=2000){
-        try{const d=await jsonp(`${s.url}/${id}/query`,{where:'1=1',geometry:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(','),geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*',returnGeometry:true,outSR:4326,maxAllowableOffset:0.00001,resultOffset:off,resultRecordCount:2000},60000);
-          const fs=d.features||[]; fs.forEach(f=>{const a={};for(const k in f.attributes){if(!SKIP.test(k)&&!empty(f.attributes[k]))a[k]=f.attributes[k]} if(f.geometry&&f.geometry.rings) feats.push({s:s.name,a,r:f.geometry.rings.map(r=>r.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]))})});
+      const N=4, dx=(b.getEast()-b.getWest())/N, dy=(b.getNorth()-b.getSouth())/N, seen=new Set();
+      for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+        try{ const fs=await parcelsIn(s,b.getWest()+i*dx,b.getSouth()+j*dy,b.getWest()+(i+1)*dx,b.getSouth()+(j+1)*dy,0.00001,60000);
+          fs.forEach(f=>{const id=f.attributes.PROP_ID||f.attributes.objectid||f.attributes.OBJECTID||JSON.stringify(f.geometry&&f.geometry.rings&&f.geometry.rings[0]&&f.geometry.rings[0][0]);
+            if(seen.has(id)) return; seen.add(id);
+            const a={}; for(const k in f.attributes){ if(!SKIP.test(k)&&!empty(f.attributes[k])) a[k]=f.attributes[k] }
+            if(f.geometry&&f.geometry.rings) feats.push({s:s.name,a,r:f.geometry.rings.map(r=>r.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]))}) });
           ps.textContent=`Saving parcel owners… ${feats.length.toLocaleString()}`;
-          if(fs.length<2000||!d.exceededTransferLimit) break;
-        }catch(_){break}
+        }catch(_){}
       }
     }
     try{ await idb.add({name,t:Date.now(),bbox:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()],feats,tiles:total}); offAreas=null;
@@ -568,6 +574,7 @@ async function hourly(lat,lng){
   }catch(_){ return c? c.h : null } // offline: last saved forecast
 }
 const nowHour = h => h && (h.find(x=>x.t<=Date.now()&&Date.now()<x.t+3600000) || h[0]);
+const windTxt = w => (!w.dir||w.mph===0||w.deg==null) ? 'Calm' : `${arrow(w.deg)} ${w.dir} ${w.mph} mph`;
 function avgWind(hs){ if(!hs.length) return null; let x=0,y=0,s=0,t=0,p=0;
   hs.forEach(h=>{ if(h.deg!=null){x+=Math.sin(h.deg*Math.PI/180);y+=Math.cos(h.deg*Math.PI/180)} s+=h.mph; t+=h.temp; p=Math.max(p,h.pop) });
   const deg=(Math.atan2(x,y)*180/Math.PI+360)%360; return {deg,dir:dirOf(deg),mph:Math.round(s/hs.length),temp:Math.round(t/hs.length),pop:p} }
@@ -613,7 +620,7 @@ $('tHunt').onclick = async () => {
   const swk=await Promise.all(stands.map(async x=>({...x,wk:windows(await hourly(x.w.lat,x.w.lng),x.w.lat,x.w.lng)})));
   open(`<h2>Hunt conditions</h2><div class="sub">At ${where}${h?'':' · no forecast (offline or outside US)'}</div>
     ${now?`<div style="display:flex;gap:16px;align-items:center;margin:6px 0 4px"><div style="font-size:44px;line-height:1;color:var(--acc)">${arrow(now.deg)}</div>
-      <div><div style="font-size:22px;font-weight:900">${now.dir} ${now.mph} mph</div><div class="sub" style="margin:0">${now.temp}°F · ${esc(now.sky)} · rain ${now.pop}%</div></div></div>`:''}
+      <div><div style="font-size:22px;font-weight:900">${windTxt(now).replace(/<span[^>]*>.<\/span> /,'')}</div><div class="sub" style="margin:0">${now.temp}°F · ${esc(now.sky)} · rain ${now.pop}%</div></div></div>`:''}
     <h3>Today</h3><table>
       <tr><td>Legal light*</td><td>${tfmt(t.legalStart)} – ${tfmt(t.legalEnd)}</td></tr>
       <tr><td>Sunrise / sunset</td><td>${tfmt(t.rise)} / ${tfmt(t.set)}</td></tr>
@@ -635,7 +642,7 @@ async function wpWind(w){
   const el=$('wpw'); if(!el) return;
   const h=await hourly(w.lat,w.lng); if(!h){el.innerHTML='<div class="sub">No forecast available.</div>';return}
   const now=nowHour(h), ok=windOk(w.winds,now.deg), wk=windows(h,w.lat,w.lng,5);
-  el.innerHTML=`<h3>Wind</h3><div style="font-weight:800;font-size:17px">${arrow(now.deg)} ${now.dir} ${now.mph} mph now
+  el.innerHTML=`<h3>Wind</h3><div style="font-weight:800;font-size:17px">${windTxt(now)} now
     ${ok==null?'':ok?' <span style="color:#2ecc71">· good wind</span>':' <span style="color:#e74c3c">· bad wind</span>'}</div>
     ${w.winds&&w.winds.length?`<div class="sub">Best winds: ${w.winds.join(', ')}</div>`:'<div class="sub">Tap Edit to set this stand\'s best winds.</div>'}
     <table>${wk.map(d=>`<tr><td>${d.d.toLocaleDateString([], {weekday:'short',month:'numeric',day:'numeric'})}</td><td>AM ${chip(d.am,w.winds)} &nbsp;PM ${chip(d.pm,w.winds)}</td></tr>`).join('')}</table>`;
@@ -749,7 +756,7 @@ $('tMore').onclick=()=>{
 let hudW=null;
 async function hudExtra(){
   const el=$('hudx'); if(!el) return; const c=map.getCenter(); let s='';
-  if(HUNT.wind){ const now=nowHour(await hourly(c.lat,c.lng)); if(now) s+=`<br>Wind ${arrow(now.deg)} ${now.dir} ${now.mph} · ${now.temp}°F` }
+  if(HUNT.wind){ const now=nowHour(await hourly(c.lat,c.lng)); if(now) s+=`<br>Wind ${windTxt(now)} · ${now.temp}°F` }
   if(HUNT.sun){ const t=sunDay(new Date(),c.lat,c.lng); s+=`<br>Light ${tfmt(t.legalStart)}–${tfmt(t.legalEnd)} · ${t.moon.replace(/ moon/,'')} ${t.illum}%` }
   if($('hudx')) $('hudx').innerHTML=s;
 }
