@@ -29,6 +29,9 @@ html,body{margin:0;height:100%;font:15px/1.4 -apple-system,system-ui,Segoe UI,Ro
 .acts a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .pins li{padding:6px 0;border-top:1px solid #eee;display:flex;justify-content:space-between;gap:8px}
 .pins{list-style:none;padding:0;margin:0}
+.btn{color:#111}
+.own{background:none;border:0}
+.own span{display:block;transform:translate(-50%,-50%);width:max-content;max-width:140px;text-align:center;font:700 11px/1.15 -apple-system,system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;pointer-events:none;white-space:normal}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -36,9 +39,12 @@ html,body{margin:0;height:100%;font:15px/1.4 -apple-system,system-ui,Segoe UI,Ro
 <div id="map"></div>
 <form class="bar" id="sf"><input id="q" placeholder="Search address or place" autocomplete="off"><button class="btn" type="submit">Go</button></form>
 <div class="side">
+  <a class="btn" id="to3d" href="3d.html" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">3D</a>
   <button class="btn" id="loc" title="My location">◎</button>
   <button class="btn" id="base" title="Switch basemap">Topo</button>
   <button class="btn" id="pinsBtn" title="Saved pins">Pins</button>
+  <button class="btn on" id="namesBtn" title="Owner names on map">Names</button>
+  <button class="btn" id="contBtn" title="Elevation contour lines">Contours</button>
 </div>
 <div class="hint" id="hint">Zoom in to see property lines</div>
 <div class="sheet" id="sheet"><button class="x" id="close" aria-label="Close">×</button><div id="content"></div></div>
@@ -49,12 +55,17 @@ html,body{margin:0;height:100%;font:15px/1.4 -apple-system,system-ui,Segoe UI,Ro
 {
 // ---- Data sources (free, public state GIS services) ----
 const SOURCES = [
-  {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer'},
-  {name:'Colorado', url:'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer'}
+  {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer', owner:'OWNER_NAME', box:[25.8,-106.7,36.6,-93.4]},
+  {name:'Colorado', url:'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer', owner:'owner', box:[36.9,-109.1,41.1,-102.0]}
 ];
-const PARCEL_ZOOM = 14;
+const PARCEL_ZOOM = 14, LABEL_ZOOM = 16;
+const NICE = {OWNER_NAME:'Owner',owner:'Owner',GIS_AREA:'Acres (GIS)',LEGAL_AREA:'Acres (legal)',landAcres:'Acres',SITUS_ADDR:'Address',situsAdd:'Address',LEGAL_DESC:'Legal description',legalDesc:'Legal description',MKT_VALUE:'Market value',LAND_VALUE:'Land value',IMP_VALUE:'Improvement value',MAIL_ADDR:'Mailing address',MAIL_LINE1:'Mailing address',MAIL_CITY:'Mailing city',MAIL_STAT:'Mailing state',MAIL_ZIP:'Mailing zip',COUNTY:'County',countyName:'County',PROP_ID:'Property ID',GEO_ID:'Geo ID',parcel_id:'Parcel ID',TAX_YEAR:'Tax year',DATE_ACQ:'Date acquired'};
+const HIDE = /^(SITUS_(NUM|ST_1|ST_2|CITY|STAT|ZIP)|source|STAT_FIPS|CNTY_FIPS|FIPS|CNTY_NAME|LOC_ID|SHAPE.*|OBJECTID.*|GIS_AREA_UNIT|LGL_AREA_UNIT)$/i;
 
-const map = L.map('map',{zoomControl:false}).setView([32.13,-95.32],14); // Bullard, TX area
+const map = L.map('map',{zoomControl:false}).setView([32.13,-95.32],16); // Bullard, TX area
+{const h=location.hash.slice(1).split('/').map(Number); if(h.length>=3&&h.every(isFinite)) map.setView([h[1],h[2]],Math.round(h[0]));}
+const sync3d=()=>{const c=map.getCenter();document.getElementById('to3d').href=`3d.html#${map.getZoom()}/${c.lat.toFixed(6)}/${c.lng.toFixed(6)}`};
+map.on('moveend',sync3d); sync3d();
 L.control.zoom({position:'bottomright'}).addTo(map);
 L.control.scale({imperial:true,metric:false,position:'bottomleft'}).addTo(map);
 
@@ -113,9 +124,9 @@ map.on('click', async e => {
   const hit = results.find(r=>r.d && r.d.results && r.d.results.length);
   if(!hit){open('<h2>No parcel found</h2><div class="sub">Nothing came back here. The county may not share data, or the state server didn\'t respond. Try again.</div>');return}
   const f = hit.d.results[0], a = f.attributes||{};
-  const keys = Object.keys(a).filter(k=>!SKIP.test(k)&&!empty(a[k])).sort((x,y)=>rank(x)-rank(y));
-  const ownerKey = keys.find(k=>/owner/i.test(k)&&!/addr|city|st|zip|care/i.test(k));
-  const acreKey = keys.find(k=>/acre/i.test(k));
+  const keys = Object.keys(a).filter(k=>!SKIP.test(k)&&!HIDE.test(k)&&!empty(a[k])&&String(a[k]).trim()!=='0').sort((x,y)=>rank(x)-rank(y));
+  const ownerKey = keys.find(k=>/owner/i.test(k)&&!/addr|city|st|zip|care|2/i.test(k));
+  const acreKey = keys.find(k=>/acre|^gis_area$|^legal_area$/i.test(k));
   const owner = ownerKey ? a[ownerKey] : 'Owner not listed';
   if(hl) map.removeLayer(hl);
   if(f.geometry && f.geometry.rings){
@@ -124,19 +135,78 @@ map.on('click', async e => {
   last = {owner:String(owner),lat:e.latlng.lat,lng:e.latlng.lng,state:hit.s.name};
   const ll = `${e.latlng.lat.toFixed(6)},${e.latlng.lng.toFixed(6)}`;
   open(`<h2>${esc(owner)}</h2>
-    <div class="sub">${esc(hit.s.name)}${acreKey?' · '+esc(Number(a[acreKey]).toFixed(2))+' acres':''}</div>
+    <div class="sub">${esc(hit.s.name)}${acreKey?' · '+esc(Number(a[acreKey]).toFixed(2))+' acres':''}<span id="elev"></span></div>
     <div class="acts">
       <button class="btn" id="pinIt">Save pin</button>
       <button class="btn" id="cp">Copy</button>
       <a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${ll}" target="_blank" rel="noopener">Directions</a>
     </div>
-    <table>${keys.map(k=>`<tr><td>${esc(k)}</td><td>${esc(a[k])}</td></tr>`).join('')}</table>`);
+    <table>${keys.map(k=>`<tr><td>${esc(NICE[k]||k)}</td><td>${esc(a[k])}</td></tr>`).join('')}</table>`);
+  fetch(`https://epqs.nationalmap.gov/v1/json?x=${e.latlng.lng}&y=${e.latlng.lat}&units=Feet&wkid=4326`)
+    .then(r=>r.json()).then(j=>{const v=Number(j.value); const el=document.getElementById('elev'); if(el&&isFinite(v)&&v>-1000) el.textContent=' · '+Math.round(v).toLocaleString()+' ft elevation'}).catch(()=>{});
   document.getElementById('pinIt').onclick = () => {savePin(last); document.getElementById('pinIt').textContent='Saved'};
   document.getElementById('cp').onclick = () => {
     const txt = owner+'\n'+keys.map(k=>k+': '+a[k]).join('\n')+'\n'+ll;
     navigator.clipboard?.writeText(txt).then(()=>document.getElementById('cp').textContent='Copied').catch(()=>{});
   };
 });
+
+// ---- Owner names drawn on the map ----
+const nameLayer = L.layerGroup().addTo(map);
+let namesOn = true, reqId = 0, tmr = null;
+const layerIds = {};
+async function layerId(s){
+  if(s.url in layerIds) return layerIds[s.url];
+  try{const d = await jsonp(s.url,{}); const l=(d.layers||[]).find(x=>!x.subLayerIds); layerIds[s.url]=l?l.id:0}
+  catch(_){layerIds[s.url]=0}
+  return layerIds[s.url];
+}
+function labelPoint(ring){ // area centroid of the outer ring
+  let A=0,x=0,y=0;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [x0,y0]=ring[j],[x1,y1]=ring[i],f=x0*y1-x1*y0;A+=f;x+=(x0+x1)*f;y+=(y0+y1)*f}
+  if(Math.abs(A)<1e-14){const p=ring[0];return [p[1],p[0]]}
+  return [y/(3*A), x/(3*A)];
+}
+async function loadNames(){
+  nameLayer.clearLayers();
+  if(!namesOn || map.getZoom() < LABEL_ZOOM) return;
+  const my = ++reqId, b = map.getBounds();
+  const deg = (b.getEast()-b.getWest())/map.getSize().x; // degrees per pixel
+  const srcs = SOURCES.filter(s=>!(b.getNorth()<s.box[0]||b.getSouth()>s.box[2]||b.getEast()<s.box[1]||b.getWest()>s.box[3]));
+  for(const s of srcs){
+    const id = await layerId(s);
+    const q = {where:'1=1',geometry:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(','),geometryType:'esriGeometryEnvelope',inSR:4326,
+      spatialRel:'esriSpatialRelIntersects',outFields:s.owner,returnGeometry:true,outSR:4326,maxAllowableOffset:deg*2};
+    let d;
+    try{ d = await jsonp(`${s.url}/${id}/query`,q,20000);
+      if(d.error){ d = await jsonp(`${s.url}/${id}/query`,{...q,outFields:'*'},20000) } }
+    catch(_){ continue }
+    if(my!==reqId || !d || !d.features) return;
+    d.features.forEach(f=>{
+      const at=f.attributes||{};
+      const k = s.owner in at ? s.owner : Object.keys(at).find(x=>/owner/i.test(x)&&!/addr|city|st|zip|2/i.test(x));
+      const name = k && at[k]; const r = f.geometry && f.geometry.rings && f.geometry.rings[0];
+      if(empty(name) || !r) return;
+      // skip parcels too small on screen to fit a name
+      let mnx=1e9,mxx=-1e9; r.forEach(p=>{mnx=Math.min(mnx,p[0]);mxx=Math.max(mxx,p[0])});
+      if((mxx-mnx)/deg < 45) return;
+      L.marker(labelPoint(r),{interactive:false,keyboard:false,icon:L.divIcon({className:'own',iconSize:[0,0],html:`<span>${esc(name)}</span>`})}).addTo(nameLayer);
+    });
+  }
+}
+map.on('moveend', ()=>{clearTimeout(tmr); tmr=setTimeout(loadNames,350)});
+document.getElementById('namesBtn').onclick = e => {namesOn=!namesOn; e.target.classList.toggle('on',namesOn); loadNames()};
+const upd2 = () => hint.textContent = map.getZoom() < PARCEL_ZOOM ? 'Zoom in to see property lines' : 'Zoom in more to see owner names';
+map.on('zoomend', ()=>{upd2(); hint.style.display = map.getZoom() < LABEL_ZOOM && namesOn ? '' : 'none'});
+upd2(); hint.style.display = map.getZoom() < LABEL_ZOOM ? '' : 'none';
+loadNames();
+
+// ---- Elevation contour lines (USGS) ----
+const contours = L.esri.dynamicMapLayer({url:'https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer',f:'image',opacity:.85,useCors:false});
+document.getElementById('contBtn').onclick = e => {
+  if(map.hasLayer(contours)){map.removeLayer(contours);e.target.classList.remove('on')}
+  else{contours.addTo(map);e.target.classList.add('on')}
+};
 
 // ---- My location ----
 let me = null;

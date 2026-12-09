@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Land Owner Map 3D – TX & CO</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:#111}
+#map{position:absolute;inset:0}
+.bar{position:absolute;z-index:5;top:calc(env(safe-area-inset-top) + 10px);left:10px;right:10px;display:flex;gap:8px}
+.bar input{flex:1;min-width:0;font-size:16px;padding:11px 12px;border:0;border-radius:10px;box-shadow:0 2px 10px #0005}
+.btn{border:0;border-radius:10px;background:#fff;color:#111;padding:0 12px;min-width:44px;height:44px;font-size:15px;font-weight:600;box-shadow:0 2px 10px #0005;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.btn.on{background:#ff6a00;color:#fff}
+.side{position:absolute;z-index:5;right:10px;top:calc(env(safe-area-inset-top) + 64px);display:flex;flex-direction:column;gap:8px}
+.hint{position:absolute;z-index:4;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);background:#000c;color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;white-space:nowrap}
+.sheet{position:absolute;z-index:6;left:0;right:0;bottom:0;max-height:55%;overflow:auto;background:#fff;border-radius:16px 16px 0 0;box-shadow:0 -4px 20px #0006;padding:14px 16px calc(env(safe-area-inset-bottom) + 16px);transform:translateY(110%);transition:transform .2s}
+.sheet.open{transform:none}
+.sheet h2{margin:0 30px 4px 0;font-size:20px;line-height:1.2}
+.sheet .sub{color:#555;margin-bottom:10px}
+.sheet table{width:100%;border-collapse:collapse;font-size:14px}
+.sheet td{padding:5px 0;border-top:1px solid #eee;vertical-align:top}
+.sheet td:first-child{color:#666;width:40%;padding-right:8px}
+.x{position:absolute;right:10px;top:8px;border:0;background:none;font-size:26px;cursor:pointer}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.acts .btn{box-shadow:none;background:#eee;height:40px}
+.own{width:max-content;max-width:140px;text-align:center;font:700 11px/1.15 -apple-system,system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;pointer-events:none}
+.me{width:16px;height:16px;border-radius:50%;background:#1e90ff;border:3px solid #fff;box-shadow:0 0 6px #0008}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<form class="bar" id="sf"><input id="q" placeholder="Search address or place" autocomplete="off"><button class="btn" type="submit">Go</button></form>
+<div class="side">
+  <a class="btn" id="to2d" href="index.html">2D</a>
+  <button class="btn" id="loc" title="My location">◎</button>
+  <button class="btn on" id="namesBtn">Names</button>
+  <button class="btn" id="contBtn">Contours</button>
+  <button class="btn" id="flat">Flat</button>
+</div>
+<div class="hint" id="hint">Two fingers: drag up/down to tilt, twist to rotate</div>
+<div class="sheet" id="sheet"><button class="x" id="close" aria-label="Close">×</button><div id="content"></div></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const SOURCES = [
+  {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer', owner:'OWNER_NAME', box:[25.8,-106.7,36.6,-93.4]},
+  {name:'Colorado', url:'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer', owner:'owner', box:[36.9,-109.1,41.1,-102.0]}
+];
+const CONTOURS = 'https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer';
+const exportTiles = u => [`${u}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&dpi=96&f=image`];
+
+// start where the 2D map was (#zoom/lat/lng)
+let start = {z:16,lat:32.13,lng:-95.32};
+const h = location.hash.slice(1).split('/').map(Number);
+if(h.length>=3 && h.every(isFinite)) start = {z:h[0],lat:h[1],lng:h[2]};
+
+const map = new maplibregl.Map({
+  container:'map', center:[start.lng,start.lat], zoom:start.z, pitch:60, bearing:0, maxPitch:80,
+  attributionControl:{compact:true},
+  style:{version:8,
+    sources:{
+      sat:{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:19,attribution:'Imagery © Esri'},
+      ref:{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:19},
+      dem:{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:15,attribution:'Terrain: Mapzen/AWS'},
+      tx:{type:'raster',tiles:exportTiles(SOURCES[0].url),tileSize:512,minzoom:13},
+      co:{type:'raster',tiles:exportTiles(SOURCES[1].url),tileSize:512,minzoom:13},
+      cont:{type:'raster',tiles:exportTiles(CONTOURS),tileSize:512,minzoom:11},
+      hl:{type:'geojson',data:{type:'FeatureCollection',features:[]}}
+    },
+    layers:[
+      {id:'sat',type:'raster',source:'sat'},
+      {id:'ref',type:'raster',source:'ref',paint:{'raster-opacity':.6}},
+      {id:'cont',type:'raster',source:'cont',layout:{visibility:'none'},paint:{'raster-opacity':.85}},
+      {id:'tx',type:'raster',source:'tx',minzoom:13},
+      {id:'co',type:'raster',source:'co',minzoom:13},
+      {id:'hl',type:'line',source:'hl',paint:{'line-color':'#ff6a00','line-width':4}}
+    ],
+    terrain:{source:'dem',exaggeration:1.5}
+  }
+});
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'bottom-right');
+map.addControl(new maplibregl.ScaleControl({unit:'imperial'}),'bottom-left');
+
+// keep the 2D link pointing at the same spot
+const sync = () => {const c=map.getCenter(); document.getElementById('to2d').href=`index.html#${map.getZoom().toFixed(2)}/${c.lat.toFixed(6)}/${c.lng.toFixed(6)}`};
+map.on('moveend',sync); sync();
+setTimeout(()=>document.getElementById('hint').style.display='none',6000);
+
+document.getElementById('flat').onclick = e => {
+  const flat = map.getPitch() > 5;
+  map.easeTo({pitch:flat?0:60,bearing:flat?0:map.getBearing()});
+  e.target.textContent = flat ? 'Tilt' : 'Flat';
+};
+document.getElementById('contBtn').onclick = e => {
+  const on = map.getLayoutProperty('cont','visibility')!=='visible';
+  map.setLayoutProperty('cont','visibility',on?'visible':'none'); e.target.classList.toggle('on',on);
+};
+
+// ---- helpers ----
+let n=0;
+function jsonp(url, params, ms=15000){
+  return new Promise((res,rej)=>{
+    const cb='__cb'+(++n), s=document.createElement('script');
+    const t=setTimeout(()=>{done();rej(new Error('timeout'))},ms);
+    function done(){clearTimeout(t);delete window[cb];s.remove()}
+    window[cb]=d=>{done();res(d)};
+    s.onerror=()=>{done();rej(new Error('network'))};
+    s.src=url+'?'+new URLSearchParams({...params,f:'json',callback:cb});
+    document.body.appendChild(s);
+  });
+}
+const esc = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const empty = v => v==null || v==='' || /^(null|<null>| )$/i.test(String(v).trim());
+const NICE = {OWNER_NAME:'Owner',owner:'Owner',GIS_AREA:'Acres (GIS)',LEGAL_AREA:'Acres (legal)',landAcres:'Acres',SITUS_ADDR:'Address',situsAdd:'Address',LEGAL_DESC:'Legal description',legalDesc:'Legal description',MKT_VALUE:'Market value',LAND_VALUE:'Land value',IMP_VALUE:'Improvement value',MAIL_ADDR:'Mailing address',COUNTY:'County',countyName:'County',PROP_ID:'Property ID'};
+const SKIP = /^(shape|objectid|fid|globalid|st_area|st_length|SITUS_(NUM|ST_1|ST_2|CITY|STAT|ZIP)|source|STAT_FIPS|CNTY_FIPS|FIPS|LOC_ID|GIS_AREA_UNIT|LGL_AREA_UNIT)/i;
+const PRI = [/owner/i,/acre|area/i,/situs|site|address/i,/legal/i,/value|mkt/i,/county/i];
+const rank = k => {const i=PRI.findIndex(r=>r.test(k)); return i<0?99:i};
+const inBox = (s,lat,lng) => lat>=s.box[0]&&lat<=s.box[2]&&lng>=s.box[1]&&lng<=s.box[3];
+
+const sheet=document.getElementById('sheet'), content=document.getElementById('content');
+const open = html => {content.innerHTML=html; sheet.classList.add('open')};
+const setHL = f => map.getSource('hl').setData({type:'FeatureCollection',features:f?[f]:[]});
+document.getElementById('close').onclick = () => {sheet.classList.remove('open'); setHL(null)};
+
+// ---- tap a parcel ----
+map.on('click', async e => {
+  const {lng,lat} = e.lngLat;
+  if(map.getZoom() < 13){open('<h2>Zoom in closer</h2>');return}
+  const srcs = SOURCES.filter(s=>inBox(s,lat,lng));
+  if(!srcs.length){open('<h2>Outside Texas and Colorado</h2>');return}
+  open('<h2>Looking up owner…</h2>');
+  const d = 0.002;
+  const p = {geometry:`${lng},${lat}`,geometryType:'esriGeometryPoint',sr:4326,layers:'all',tolerance:1,
+    mapExtent:[lng-d,lat-d,lng+d,lat+d].join(','),imageDisplay:'800,800,96',returnGeometry:true};
+  let hit=null;
+  for(const s of srcs){ try{const r=await jsonp(s.url+'/identify',p); if(r.results&&r.results.length){hit={s,f:r.results[0]};break}}catch(_){} }
+  if(!hit){open('<h2>No parcel found</h2><div class="sub">The county may not share data, or the server didn\'t respond.</div>');return}
+  const a = hit.f.attributes||{};
+  const keys = Object.keys(a).filter(k=>!SKIP.test(k)&&!empty(a[k])&&String(a[k]).trim()!=='0').sort((x,y)=>rank(x)-rank(y));
+  const ok = keys.find(k=>/owner/i.test(k)&&!/addr|city|st|zip|care|2/i.test(k));
+  const ak = keys.find(k=>/acre|^gis_area$|^legal_area$/i.test(k));
+  const g = hit.f.geometry;
+  if(g&&g.rings) setHL({type:'Feature',geometry:{type:'MultiLineString',coordinates:g.rings}});
+  const ll = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+  open(`<h2>${esc(ok?a[ok]:'Owner not listed')}</h2>
+    <div class="sub">${esc(hit.s.name)}${ak?' · '+esc(Number(a[ak]).toFixed(2))+' acres':''}<span id="elev"></span></div>
+    <div class="acts"><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${ll}" target="_blank" rel="noopener">Directions</a></div>
+    <table>${keys.map(k=>`<tr><td>${esc(NICE[k]||k)}</td><td>${esc(a[k])}</td></tr>`).join('')}</table>`);
+  fetch(`https://epqs.nationalmap.gov/v1/json?x=${lng}&y=${lat}&units=Feet&wkid=4326`).then(r=>r.json())
+    .then(j=>{const v=Number(j.value),el=document.getElementById('elev'); if(el&&isFinite(v)&&v>-1000) el.textContent=' · '+Math.round(v).toLocaleString()+' ft elevation'}).catch(()=>{});
+});
+
+// ---- owner names on the map ----
+let namesOn=true, reqId=0, tmr=null, marks=[];
+const layerIds={};
+async function layerId(s){
+  if(s.url in layerIds) return layerIds[s.url];
+  try{const d=await jsonp(s.url,{}); const l=(d.layers||[]).find(x=>!x.subLayerIds); layerIds[s.url]=l?l.id:0}catch(_){layerIds[s.url]=0}
+  return layerIds[s.url];
+}
+function centroid(r){let A=0,x=0,y=0;for(let i=0,j=r.length-1;i<r.length;j=i++){const[x0,y0]=r[j],[x1,y1]=r[i],f=x0*y1-x1*y0;A+=f;x+=(x0+x1)*f;y+=(y0+y1)*f}
+  return Math.abs(A)<1e-14?r[0]:[x/(3*A),y/(3*A)]}
+const clear = () => {marks.forEach(m=>m.remove()); marks=[]};
+async function loadNames(){
+  if(!namesOn || map.getZoom()<15.5){clear();return}
+  const my=++reqId, c=map.getCenter();
+  // look around the center, not the whole tilted horizon
+  const span = 360/Math.pow(2,map.getZoom())*1.6;
+  const box=[c.lng-span/2,c.lat-span/3,c.lng+span/2,c.lat+span/3];
+  const deg = span/map.getContainer().clientWidth;
+  const feats=[];
+  for(const s of SOURCES.filter(s=>inBox(s,c.lat,c.lng))){
+    const id=await layerId(s);
+    const q={where:'1=1',geometry:box.join(','),geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',
+      outFields:s.owner,returnGeometry:true,outSR:4326,maxAllowableOffset:deg*2};
+    try{let d=await jsonp(`${s.url}/${id}/query`,q,20000); if(d.error) d=await jsonp(`${s.url}/${id}/query`,{...q,outFields:'*'},20000);
+      (d.features||[]).forEach(f=>feats.push({s,f}))}catch(_){}
+  }
+  if(my!==reqId) return;
+  clear();
+  feats.slice(0,250).forEach(({s,f})=>{
+    const at=f.attributes||{}, k=s.owner in at?s.owner:Object.keys(at).find(x=>/owner/i.test(x)&&!/addr|city|st|zip|2/i.test(x));
+    const r=f.geometry&&f.geometry.rings&&f.geometry.rings[0];
+    if(!k||empty(at[k])||!r) return;
+    let a=Infinity,b=-Infinity; r.forEach(p=>{a=Math.min(a,p[0]);b=Math.max(b,p[0])});
+    if((b-a)/deg<40) return;
+    const el=document.createElement('div'); el.className='own'; el.textContent=at[k];
+    marks.push(new maplibregl.Marker({element:el}).setLngLat(centroid(r)).addTo(map));
+  });
+}
+map.on('moveend',()=>{clearTimeout(tmr);tmr=setTimeout(loadNames,400)});
+map.on('load',loadNames);
+document.getElementById('namesBtn').onclick = e => {namesOn=!namesOn; e.target.classList.toggle('on',namesOn); loadNames()};
+
+// ---- my location ----
+let me=null;
+document.getElementById('loc').onclick = e => {
+  if(!navigator.geolocation) return;
+  e.target.classList.add('on');
+  navigator.geolocation.watchPosition(p=>{
+    const ll=[p.coords.longitude,p.coords.latitude];
+    if(!me){const el=document.createElement('div');el.className='me';me=new maplibregl.Marker({element:el}).setLngLat(ll).addTo(map);map.flyTo({center:ll,zoom:16.5})}
+    else me.setLngLat(ll);
+  },()=>e.target.classList.remove('on'),{enableHighAccuracy:true});
+};
+
+// ---- search ----
+document.getElementById('sf').onsubmit = async ev => {
+  ev.preventDefault();
+  const q=document.getElementById('q').value.trim(); if(!q) return;
+  try{const d=await jsonp('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates',{SingleLine:q,maxLocations:1,countryCode:'USA'});
+    const c=d.candidates&&d.candidates[0]; if(!c){open('<h2>Not found</h2>');return}
+    map.flyTo({center:[c.location.x,c.location.y],zoom:16.5}); document.getElementById('q').blur();
+  }catch(_){open('<h2>Search failed</h2>')}
+};
+}
+</script>
+</body>
+</html>
