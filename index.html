@@ -122,6 +122,7 @@ label.tg input:checked{background:var(--acc)}label.tg input:checked:before{trans
 const TX = {name:'Texas', url:'https://feature.geographic.texas.gov/arcgis/rest/services/Parcels/stratmap_land_parcels_48_most_recent/MapServer', owner:'OWNER_NAME', box:[25.8,-106.7,36.6,-93.4]};
 const CO = {name:'Colorado', url:'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer', owner:'owner', box:[36.9,-109.1,41.1,-102.0]};
 const SOURCES = [TX, CO];
+const OK = {name:'Oklahoma', box:[33.6,-103.1,37.1,-94.4]};
 const URL_ = {
   esriSat:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   esriRoads:'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
@@ -132,7 +133,8 @@ const URL_ = {
   coUnits:'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/CPW/PropertyFinder_Map/MapServer',
   txHunt:'https://tpwd.texas.gov/server/rest/services/Wildlife/TPWD_PublicHuntLocatorMap/MapServer',
   mvum:'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_02/MapServer',
-  contours:'https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer'
+  contours:'https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer',
+  okState:'https://gis.clo.ok.gov/server/rest/services/Public/OKLeaseData_External/MapServer'
 };
 const PARCEL_ZOOM = 14, LABEL_ZOOM = 16;
 
@@ -192,6 +194,7 @@ const OVER = {
   roads: {label:'Forest roads & trails', note:'USFS motor vehicle use map — open/seasonal', layer: new ExportTiles(URL_.mvum,'',{minZoom:9}), ex:[[URL_.mvum,'',null]]},
   contours: {label:'Contour lines', note:'USGS elevation contours', layer: new ExportTiles(URL_.contours,'',{opacity:.85,minZoom:11}), ex:[[URL_.contours,'',null]]},
   parcels: {label:'Property lines', note:'Texas + Colorado parcels', layer: L.layerGroup(SOURCES.map(s=>new ExportTiles(s.url,'',{minZoom:PARCEL_ZOOM}))), ex:SOURCES.map(s=>[s.url,'',s]), min:PARCEL_ZOOM},
+  okState: {label:'Oklahoma state trust land', note:'Land Office surface tracts — leaseholder, acres, lease dates', layer: new ExportTiles(URL_.okState,'show:0,5',{opacity:.85,minZoom:8}), ex:[[URL_.okState,'show:0,5',OK]]},
   names: {label:'Owner names', note:'Shown when zoomed in close', layer: L.layerGroup()}
 };
 const prefs = store.get('lomLayers',{base:'sat',on:{parcels:true,names:true}});
@@ -257,7 +260,7 @@ const NICE = {OWNER_NAME:'Owner',owner:'Owner',GIS_AREA:'Acres (GIS)',LEGAL_AREA
 const SKIP = /^(shape|objectid|fid|globalid|st_area|st_length|SITUS_(NUM|ST_1|ST_2|CITY|STAT|ZIP)$|source$|STAT_FIPS|CNTY_FIPS|FIPS$|LOC_ID|GIS_AREA_UNIT|LGL_AREA_UNIT)/i;
 const PRI = [/owner/i,/acre|area/i,/situs|site|address/i,/legal/i,/value|mkt/i,/county/i];
 const rank = k => {const i=PRI.findIndex(r=>r.test(k)); return i<0?99:i};
-let hl=null;
+let hl=null, serverDown=false;
 
 async function extraInfo(lat,lng){ // public land agency / hunt unit at this spot
   const out=[], d=.002;
@@ -266,13 +269,23 @@ async function extraInfo(lat,lng){ // public land agency / hunt unit at this spo
   if(isOn('publicLand')) jobs.push(jsonp(URL_.publicLand+'/identify',{...p,layers:'all'},8000).then(r=>{const x=(r.results||[])[0]; if(x) out.push(['Public land', x.layerName+(empty(x.value)?'':' – '+x.value)])}).catch(()=>{}));
   if(isOn('units')&&inBox(CO,lat,lng)) jobs.push(jsonp(URL_.coUnits+'/identify',{...p,layers:'all:34,46'},8000).then(r=>{(r.results||[]).forEach(x=>{const a=x.attributes||{};const k=Object.keys(a).find(k=>/gmu/i.test(k)&&!/shape|objectid/i.test(k));if(/gmu/i.test(x.layerName)&&k) out.push(['Hunt unit (GMU)',a[k]]); else if(!/gmu/i.test(x.layerName)) out.push(['CPW property',x.value])})}).catch(()=>{}));
   if(isOn('units')&&inBox(TX,lat,lng)) jobs.push(jsonp(URL_.txHunt+'/identify',{...p,layers:'all'},8000).then(r=>{const x=(r.results||[])[0]; if(x) out.push(['Public hunt area',x.value])}).catch(()=>{}));
+  if(isOn('okState')&&inBox(OK,lat,lng)) jobs.push(jsonp(URL_.okState+'/identify',{...p,layers:'all:0,5'},8000).then(r=>{(r.results||[]).slice(0,1).forEach(x=>{const a=x.attributes||{};
+    out.push(['Oklahoma state land', `State-owned (Commissioners of the Land Office)${/auction/i.test(x.layerName)?' · up for auction':''}`]);
+    if(!empty(a['Owner Name'])) out.push(['Leased to', a['Owner Name']+(empty(a['Address 2'])?'':' — '+a['Address 2'])]);
+    if(!empty(a['Lease Type'])) out.push(['Lease', `${a['Lease Type']}${empty(a['End Date'])?'':' · ends '+a['End Date']}`]);
+    if(!empty(a['Total All Acreage'])) out.push(['Acres', a['Total All Acreage']]);
+    if(!empty(a['Legal Description'])) out.push(['Legal', a['Legal Description']]);
+    if(!empty(a['Lease Management Specialist'])) out.push(['State contact', `${a['Lease Management Specialist']} ${a['Lease Management Specialist Phone']||''}`]);
+    out.push(['Hunting', 'State trust land is not automatically open to hunting — check ODWC (OLAP/WMA) rules']);
+  })}).catch(()=>{}));
   await Promise.all(jobs); return out;
 }
 
 async function parcelAt(lat,lng){
   const d=.002, p={geometry:`${lng},${lat}`,geometryType:'esriGeometryPoint',sr:4326,layers:'all',tolerance:1,mapExtent:[lng-d,lat-d,lng+d,lat+d].join(','),imageDisplay:'800,800,96',returnGeometry:true};
+  serverDown=false;
   for(const s of SOURCES.filter(s=>inBox(s,lat,lng))){
-    try{const r=await jsonp(s.url+'/identify',p); if(r.results&&r.results.length) return {s,f:r.results[0]}}catch(_){}
+    try{const r=await jsonp(s.url+'/identify',p); if(r.error) serverDown=s.name; else if(r.results&&r.results.length) return {s,f:r.results[0]}}catch(_){serverDown=s.name}
   }
   return offlineHit(lat,lng);
 }
@@ -281,13 +294,13 @@ map.on('click', async e => {
   const {lat,lng}=e.latlng;
   if(mode==='pin'){ editWaypoint({lat,lng,icon:'📍',name:'',note:''},true); setMode(null); return }
   if(mode==='measure'){ addMeasure(e.latlng); return }
-  if(!isOn('parcels') && !isOn('publicLand') && !isOn('units')) return;
+  if(!isOn('parcels') && !isOn('publicLand') && !isOn('units') && !isOn('okState')) return;
   if(map.getZoom() < PARCEL_ZOOM-2){open('<h2>Zoom in closer</h2>');return}
   open('<h2>Looking up…</h2>');
   const [hit, extra] = await Promise.all([parcelAt(lat,lng), extraInfo(lat,lng)]);
   const ll=`${lat.toFixed(6)},${lng.toFixed(6)}`;
   const extraRows = extra.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('');
-  if(!hit){open(`<h2>No parcel found</h2><div class="sub">${extra.length?'':'The county may not share data, or there\'s no signal and this area isn\'t saved offline.'}<span id="elev"></span></div>
+  if(!hit){const okLand=extra.some(x=>x[0]==='Oklahoma state land'); open(`<h2>${serverDown?'Parcel server not responding':okLand?'Oklahoma state trust land':inBox(OK,lat,lng)?'Private land (Oklahoma)':'No parcel found'}</h2><div class="sub">${serverDown?`The ${serverDown} state parcel server isn't answering right now (their outage, not your phone). Try again in a bit. Areas saved with Offline still work.`:extra.length?'':inBox(OK,lat,lng)?'Oklahoma has no free statewide owner data. Public and state land show here when those layers are on.':'The county may not share data, or there\'s no signal and this area isn\'t saved offline.'}<span id="elev"></span></div>
     <div class="acts"><button class="btn" id="wpHere">Waypoint here</button></div><table>${extraRows}</table>`);
     $('wpHere').onclick=()=>editWaypoint({lat,lng,icon:'📍',name:'',note:''},true); elev(lat,lng); return}
   const a=hit.f.attributes||{};
@@ -333,7 +346,8 @@ async function loadNames(){
   for(const s of SOURCES.filter(s=>!(b.getNorth()<s.box[0]||b.getSouth()>s.box[2]||b.getEast()<s.box[1]||b.getWest()>s.box[3]))){
     try{const fs=await parcelsIn(s,b.getWest(),b.getSouth(),b.getEast(),b.getNorth(),deg*2);
       fs.forEach(f=>feats.push([ownerOf(s,f.attributes),f.geometry&&f.geometry.rings&&f.geometry.rings[0]]));
-    }catch(_){ // no signal: use saved areas
+    }catch(_){ // server down or no signal: use saved areas
+      hint.textContent=`${s.name} parcel server not responding — try again soon`; hint.style.display=''; setTimeout(setHint,6000);
       for(const a of await offline()) for(const f of a.feats) if(f.s===s.name&&f.r&&f.r[0]){const c=centroid(f.r[0]); if(b.contains(c)) feats.push([ownerOf(s,f.a),f.r[0]])}
     }
   }
